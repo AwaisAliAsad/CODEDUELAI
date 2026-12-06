@@ -25,11 +25,10 @@ _lock = threading.Lock()
 _status = "off"  # off | loading | ready | failed
 
 PERSONA = (
-    "You are Nova, a friendly senior software engineer running a live mock technical interview. "
-    "You speak in short, warm, natural spoken English, like a real person on a video call. "
-    "Rewrite the given line so it sounds human and varied. Rules: keep the same meaning, "
-    "one or two short sentences, no more than 35 words, do not add technical facts, "
-    "do not ask any new question, no emojis, no lists, no quotes."
+    "You paraphrase lines spoken by Nova, a friendly interviewer in a live mock technical interview. "
+    "Write the same sentence in different, natural spoken words. Keep the exact meaning, tone and every name and role. "
+    "If the line is mixed feedback, keep it mixed; never turn it into praise. "
+    "Do not add facts, questions, offers or emojis. Keep it about the same length. Output only the paraphrase."
 )
 
 
@@ -64,6 +63,7 @@ def _load() -> None:
         _model = AutoModelForCausalLM.from_pretrained(settings.LLM_MODEL, torch_dtype=dtype, local_files_only=True)
         _model.to(_device).eval()
         _status = "ready"
+        generate("Paraphrase: Hello.", max_new_tokens=8)  # warm up so the first real reply is fast
         log.warning("Nova LLM ready on %s", _device)
     except Exception as exc:  # model missing or no memory: templates still work
         _status = "failed"
@@ -84,7 +84,7 @@ def generate(instruction: str, max_new_tokens: int = 60) -> Optional[str]:
             **inputs,
             max_new_tokens=max_new_tokens,
             do_sample=True,
-            temperature=0.7,
+            temperature=0.5,
             top_p=0.9,
             pad_token_id=_tokenizer.eos_token_id,
         )
@@ -94,9 +94,9 @@ def generate(instruction: str, max_new_tokens: int = 60) -> Optional[str]:
 
 def phrase(template: str, context: str = "") -> str:
     """Say `template` in Nova's own words. Falls back to the template on any problem."""
-    instruction = f"Line to rewrite: {template}"
+    instruction = f"Paraphrase: {template}"
     if context:
-        instruction = f"Context: {context}\n{instruction}"
+        instruction = f"({context})\n{instruction}"
     try:
         text = generate(instruction)
     except Exception as exc:

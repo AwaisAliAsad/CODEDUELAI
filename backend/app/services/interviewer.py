@@ -37,6 +37,16 @@ INTENTS = {
 PRAISE = ["That's a solid answer.", "Nice, that's what I was looking for.", "Good explanation.", "Great, that covers it well."]
 PARTIAL = ["Okay, you're on the right track.", "Good start.", "Alright, that's partly there.", "Okay, I see where you're going."]
 WEAK = ["Hmm, I think a few key ideas are missing.", "Okay, let's dig a little deeper.", "I see. Let me push on that a bit."]
+GREETINGS = [
+    "Hi {name}, I'm {nova}, a {role} here at CodeDuel. Nice to meet you.",
+    "Hello {name}, good to see you. I'm {nova}, a {role} at CodeDuel.",
+    "Hey {name}, thanks for joining. I'm {nova}, and I'm a {role} here at CodeDuel.",
+]
+CLOSINGS = [
+    "That was the last question. Thanks {name}, you did well to get through all of it.",
+    "And that's the end of the interview. Thank you {name}, I enjoyed talking with you.",
+    "That wraps it up, {name}. Thanks for walking me through your thinking today.",
+]
 TRANSITIONS = ["Let's move on.", "Alright, next one.", "Okay, moving to the next question.", "Let's keep going."]
 
 
@@ -106,10 +116,7 @@ def _next_or_finish(session: InterviewSession, questions: List[Question], out: L
     if session.current_index >= len(questions):
         session.current_index = len(questions)
         first = user.full_name.split()[0]
-        closing = llm.phrase(
-            f"That was the last question. Thanks {first}, you did well to get through all of it.",
-            context="The interview just ended.",
-        )
+        closing = random.choice(CLOSINGS).format(name=first)
         _say(session, out, "AI", f"{closing} Click End interview whenever you're ready and I'll prepare your report.", "closing")
         return _state(session, questions, "done")
     _say(session, out, "AI", llm.phrase(random.choice(TRANSITIONS), context="Moving to the next interview question."), "transition")
@@ -136,10 +143,8 @@ def start(db: Session, session: InterviewSession, user: User) -> Dict:
     session.current_index = 0
     session.followup_count = 0
     session.transcript = []
-    hello = llm.phrase(
-        f"Hi {first_name}, I'm {INTERVIEWER['name']}, a {INTERVIEWER['role'].lower()} here at CodeDuel. Nice to meet you.",
-        context=f"Start of a mock interview with {first_name}.",
-    )
+    # Greeting and closing carry names and roles, so they use varied templates (the small model can drift on those)
+    hello = random.choice(GREETINGS).format(name=first_name, nova=INTERVIEWER["name"], role=INTERVIEWER["role"].lower())
     _say(
         session, out, "AI",
         f"{hello} Today we'll go through {len(questions)} {session.topic} questions at {session.difficulty.lower()} level. "

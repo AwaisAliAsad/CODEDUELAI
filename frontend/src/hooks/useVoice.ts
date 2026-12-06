@@ -2,9 +2,12 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { speakNova, stopNova, voiceReady } from "@/lib/nova";
+
 /**
  * Voice for the live interview.
- *   speak()  Nova talks with the browser's text to speech, sentence by sentence
+ *   speak()  Nova talks with the Kokoro neural voice and 3D lip sync (lib/nova.ts).
+ *            Until that voice has loaded, the browser's text to speech is used.
  *   listen() the candidate talks; we show live words and send the answer
  *            automatically after a short pause (like a real conversation)
  */
@@ -64,7 +67,13 @@ export function useVoice(onAnswer: (text: string) => void) {
     };
   }, []);
 
-  const speak = useCallback((text: string): Promise<void> => {
+  const speak = useCallback(async (text: string): Promise<void> => {
+    if (text && !mutedRef.current && voiceReady()) {
+      setSpeaking(true);
+      const ok = await speakNova(text);
+      setSpeaking(false);
+      if (ok) return;
+    }
     return new Promise((resolve) => {
       if (!text || mutedRef.current || !("speechSynthesis" in window)) {
         resolve();
@@ -105,6 +114,7 @@ export function useVoice(onAnswer: (text: string) => void) {
   }, []);
 
   const stopSpeaking = useCallback(() => {
+    stopNova();
     if ("speechSynthesis" in window) window.speechSynthesis.cancel();
     setSpeaking(false);
   }, []);

@@ -14,6 +14,7 @@
 
 /* ---------- Named text styles (landing-page-design skill, B1) ---------- */
 @layer components {
+  .input { @apply w-full rounded-xl border border-line bg-surface-2 px-3 py-2 text-sm text-white outline-none transition duration-300 ease-out placeholder:text-faint focus:border-accent focus:ring-2 focus:ring-accent/30; }
   .heading-1 { @apply text-4xl font-semibold tracking-tight sm:text-6xl; }
   .heading-2 { @apply text-4xl font-semibold tracking-tight sm:text-5xl; }
   .heading-3 { @apply text-3xl font-semibold tracking-tight sm:text-4xl; }
@@ -71,4 +72,37 @@
   .nova-eye, .nova-head, .nova-ring, .typing-dot, .skeleton { animation: none; }
   .nova-mouth-talk { animation: none; transform: scaleY(0.6); }
   html { scroll-behavior: auto; }
+}
+
+/* Signed in pages: leave room for the fixed side menu on desktop */
+@media (min-width: 1024px) {
+  body:has(.app-sidebar) {
+    padding-left: 16rem;
+  }
+}
+
+/* Anti cheating (components/ContentGuard.tsx): no text selection outside form fields */
+.no-copy {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.no-copy input,
+.no-copy textarea,
+.no-copy [contenteditable="true"] {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* Printing the page (a way to save the questions) shows only a notice */
+@media print {
+  body * {
+    display: none !important;
+  }
+  body::after {
+    content: "Printing is disabled on CodeDuel AI.";
+    display: block;
+    padding: 48px;
+    font-size: 24px;
+  }
 }

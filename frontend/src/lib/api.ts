@@ -12,7 +12,20 @@ export interface User {
   full_name: string;
   email: string;
   role: string;
+  university: string | null;
+  degree: string | null;
+  target_role: string | null;
+  bio: string | null;
+  avatar_url: string | null;
   created_at: string;
+}
+
+export interface ProfileInput {
+  full_name: string;
+  university: string;
+  degree: string;
+  target_role: string;
+  bio: string;
 }
 
 export interface AuthResponse {
@@ -35,7 +48,8 @@ export interface Session {
 export interface ChatMessage {
   speaker: "AI" | "You";
   text: string;
-  kind: string; // greeting | question | followup | ack | hint | repeat | transition | closing | answer | nudge
+  kind: string; // greeting | question | weak_concept | followup | ack | hint | repeat | transition | closing | answer | nudge | integrity
+  concept?: string | null; // the weak concept a follow up is about
 }
 
 export interface ChatState {
@@ -92,12 +106,25 @@ export interface QuestionResult {
   clarity: number;
 }
 
+export type IntegrityKind = "tab_switch" | "screenshot" | "copy" | "paste" | "devtools";
+
+export interface IntegrityEvent {
+  kind: string;
+  label: string;
+  reason: string;
+  seconds_away: number | null;
+  penalty: number;
+  at: string;
+}
+
 export interface Report {
   session_id: number;
   topic: string;
   difficulty: string;
   status: string;
   total_score: number;
+  rubric_score: number;
+  integrity: { penalty: number; cap: number; events: IntegrityEvent[] };
   behaviour_score: number;
   answer_score: number;
   criteria: CriterionResult[];
@@ -127,6 +154,11 @@ export interface Rubric {
     why: string;
     levels: string[];
   }[];
+  integrity: {
+    grace_seconds: number;
+    cap: number;
+    rules: { kind: string; label: string; penalty: number; reason: string }[];
+  };
 }
 
 // ---------------------------------------------------------------- auth storage
@@ -137,6 +169,18 @@ const USER_KEY = "codeduel_user";
 export function saveAuth(data: AuthResponse) {
   localStorage.setItem(TOKEN_KEY, data.access_token);
   localStorage.setItem(USER_KEY, JSON.stringify(data.user));
+}
+
+/** Save the updated user and tell the sidebar to refresh. */
+export function saveUser(user: User) {
+  localStorage.setItem(USER_KEY, JSON.stringify(user));
+  window.dispatchEvent(new Event("codeduel:user"));
+}
+
+/** Backend file paths such as /uploads/avatars/1.png become full URLs. */
+export function assetUrl(path: string | null): string | null {
+  if (!path) return null;
+  return path.startsWith("http") ? path : `${API_BASE}${path}`;
 }
 
 export function getToken(): string | null {
@@ -158,7 +202,7 @@ export function clearAuth() {
 // ---------------------------------------------------------------- request helper
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  const headers: Record<string, string> = options.body instanceof FormData ? {} : { "Content-Type": "application/json" };
   const token = getToken();
   if (token) headers.Authorization = `Bearer ${token}`;
 
@@ -178,10 +222,11 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     const detail = Array.isArray(err.detail) ? err.detail[0]?.msg : err.detail;
     throw new Error(detail || "Request failed. Please try again.");
   }
-  return res.json();
+  return res.status === 204 ? (undefined as T) : res.json();
 }
 
 const post = (body?: unknown): RequestInit => ({ method: "POST", body: body ? JSON.stringify(body) : undefined });
+const put = (body: unknown): RequestInit => ({ method: "PUT", body: JSON.stringify(body) });
 
 // ---------------------------------------------------------------- endpoints
 
@@ -189,6 +234,15 @@ export const authApi = {
   signup: (full_name: string, email: string, password: string) =>
     request<AuthResponse>("/api/auth/signup", post({ full_name, email, password })),
   login: (email: string, password: string) => request<AuthResponse>("/api/auth/login", post({ email, password })),
+  me: () => request<User>("/api/auth/me"),
+  updateProfile: (data: ProfileInput) => request<User>("/api/auth/me", put(data)),
+  uploadAvatar: (file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return request<User>("/api/auth/me/avatar", { method: "POST", body: form });
+  },
+  changePassword: (current_password: string, new_password: string) =>
+    request<void>("/api/auth/me/password", put({ current_password, new_password })),
 };
 
 export const interviewApi = {
@@ -201,6 +255,8 @@ export const interviewApi = {
     request<ChatTurn>(`/api/interview/session/${id}/chat`, post({ message })),
   finish: (id: string | number, metrics: FacialMetrics) =>
     request<Session>(`/api/interview/session/${id}/finish`, post(metrics)),
+  integrity: (id: string | number, kind: IntegrityKind, duration_ms = 0) =>
+    request<{ penalty: number; logged: boolean }>(`/api/interview/session/${id}/integrity`, post({ kind, duration_ms })),
   report: (id: string | number) => request<Report>(`/api/interview/session/${id}/report`),
   rubric: () => request<Rubric>("/api/interview/rubric"),
 };

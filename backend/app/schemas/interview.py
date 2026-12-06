@@ -32,6 +32,7 @@ class ChatMessage(BaseModel):
     speaker: str  # "AI" or "You"
     text: str
     kind: str
+    concept: Optional[str] = None  # set on "weak_concept" and "followup" messages
 
 
 class ChatState(BaseModel):
@@ -53,3 +54,8 @@ class FacialMetricsIn(BaseModel):
     eye_contact_pct: float = Field(..., ge=0, le=100)
     engagement_pct: float = Field(..., ge=0, le=100)
     total_samples: int = Field(default=0, ge=0)
+
+
+class IntegrityIn(BaseModel):
+    kind: Literal["tab_switch", "screenshot", "copy", "paste", "devtools"]
+    duration_ms: int = Field(default=0, ge=0, le=3_600_000)

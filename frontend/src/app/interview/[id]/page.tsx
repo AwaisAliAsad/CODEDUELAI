@@ -22,11 +22,13 @@ import {
 } from "@phosphor-icons/react";
 import Logo from "@/components/ui/Logo";
 import { Button } from "@/components/ui/Button";
-import NovaAvatar, { NovaMood } from "@/components/interview/NovaAvatar";
+import type { NovaMood } from "@/components/interview/NovaAvatar";
+import NovaAgent from "@/components/interview/NovaAgent";
 import CameraTile from "@/components/interview/CameraTile";
 import ChatPanel from "@/components/interview/ChatPanel";
 import { useAuth } from "@/hooks/useAuth";
 import { useFaceMonitor } from "@/hooks/useFaceMonitor";
+import { useIntegrity } from "@/hooks/useIntegrity";
 import { useVoice } from "@/hooks/useVoice";
 import { ChatMessage, ChatState, interviewApi, Session } from "@/lib/api";
 
@@ -144,6 +146,40 @@ export default function InterviewRoom() {
     }
   }, [live.missingStreak, voice]);
 
+  // Anti cheating: tab switches, copy, paste and screenshot attempts
+  const say = useCallback(
+    (text: string, speak = true) => {
+      const m: ChatMessage = { speaker: "AI", text, kind: "integrity" };
+      setMessages((prev) => [...prev, m]);
+      setCaption(text);
+      if (speak) return voice.speak(text);
+    },
+    [voice]
+  );
+  const [away, setAway] = useState(false);
+  useIntegrity(id, !!chatState && chatState.mode !== "done" && !ending, {
+    onLeave: () => {
+      setAway(true);
+      voice.stopListening(false);
+      voice.stopSpeaking();
+      say("Please return to the interview screen right now. If you stay away for more than 3 seconds, marks will be deducted.");
+    },
+    onReturn: async (seconds, penalised) => {
+      setAway(false);
+      voice.stopSpeaking();
+      await say(
+        penalised
+          ? `You were away for ${seconds} seconds, so marks were deducted. The reason will be shown in your report. Let's continue.`
+          : "Thanks for coming back quickly. Please stay on this screen. Let's continue."
+      );
+      if (handsFreeRef.current && !busy.current && stateRef.current?.mode !== "done") voice.listen();
+    },
+    onGuard: (kind, penalty) => {
+      const what = { copy: "Copying content", paste: "Pasting an answer", screenshot: "Taking a screenshot", devtools: "Opening developer tools" }[kind];
+      say(`${what} is not allowed in this interview.${penalty ? ` ${penalty} points were deducted and the reason is in your report.` : ""}`, false);
+    },
+  });
+
   async function endInterview() {
     setEnding(true);
     voice.stopListening(false);
@@ -176,6 +212,12 @@ export default function InterviewRoom() {
 
   return (
     <main id="main" className="flex min-h-screen flex-col bg-canvas lg:h-screen">
+      {away && (
+        <div role="alert" className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-2 bg-canvas/95 p-6 text-center backdrop-blur-2xl">
+          <p className="heading-5 text-warn">Return to the interview</p>
+          <p className="body-6 text-muted">Leaving this screen for more than 3 seconds deducts marks.</p>
+        </div>
+      )}
       {/* Top bar */}
       <header className="flex flex-wrap items-center justify-between gap-4 border-b border-line px-4 py-2">
         <div className="flex items-center gap-4">
@@ -223,7 +265,7 @@ export default function InterviewRoom() {
               <span className={`chip ${mood === "listening" ? "border-accent/60 text-accent" : ""}`}>{status}</span>
             </div>
 
-            <NovaAvatar mood={mood} size={200} />
+            <NovaAgent mood={mood} className="mt-8 aspect-square w-full max-w-xs sm:mt-0 sm:max-w-sm" />
 
             <p className="max-w-xl text-center body-2 text-white transition duration-300 ease-out" aria-live="polite">
               {caption || "Connecting you to Nova"}
@@ -306,6 +348,7 @@ export default function InterviewRoom() {
               <label htmlFor="answer" className="sr-only">Your answer</label>
               <textarea
                 id="answer"
+                data-no-paste
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
                 onKeyDown={(e) => {

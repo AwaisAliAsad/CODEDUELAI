@@ -14,6 +14,8 @@ interface Props {
 const KIND_LABEL: Record<string, string> = {
   question: "Question",
   followup: "Follow up",
+  weak_concept: "Weak concept",
+  integrity: "Integrity",
   hint: "Hint",
   nudge: "Camera",
 };
@@ -34,8 +36,17 @@ export default function ChatPanel({ messages, thinking, interim, userInitial }: 
             <div className="shrink-0 overflow-hidden rounded-full">
               <NovaAvatar size={28} />
             </div>
-            <div className="max-w-[85%] rounded-2xl rounded-bl-md border border-line bg-surface-2 px-3 py-2">
-              {KIND_LABEL[m.kind] && <p className="caption-3 text-accent">{KIND_LABEL[m.kind]}</p>}
+            <div
+              className={`max-w-[85%] rounded-2xl rounded-bl-md border px-3 py-2 ${
+                m.kind === "weak_concept" || m.kind === "integrity" ? "border-warn/40 bg-warn/10" : "border-line bg-surface-2"
+              }`}
+            >
+              {KIND_LABEL[m.kind] && (
+                <p className={`caption-3 ${m.kind === "weak_concept" || m.kind === "integrity" ? "text-warn" : "text-accent"}`}>
+                  {KIND_LABEL[m.kind]}
+                  {m.concept && `: ${m.concept}`}
+                </p>
+              )}
               <p className="body-6 text-white">{m.text}</p>
             </div>
           </div>

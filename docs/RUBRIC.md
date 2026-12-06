@@ -38,6 +38,23 @@ Points for a criterion = `score × weight / 100`. Total = sum of all six.
 - **Off topic answers** (accuracy below 20) are capped at 30 for clarity.
 - **Camera off** (fewer than 5 samples) → all behaviour criteria score 0 and the report shows a warning.
 
-## 4. Calibration
+## 4. Integrity deductions (anti cheating)
 
-Similarity raw cosine is stretched from 0.30 (off topic) to 0.85 (correct answer in own words) onto 0–100. A concept counts as covered by meaning when a 5+ word sentence has cosine ≥ 0.55 with the concept note. These values were set from sample answers (correct, partial, off topic) and live in `evaluator.py`.
+Integrity is not part of the 100 point rubric. Deductions are taken from the rubric total, so the final score is `rubric total − integrity deduction` (never below 0). The browser reports the event; the **server** decides the penalty (`rubric.py` `INTEGRITY_RULES`).
+
+| Event | Deduction | Why |
+|---|---|---|
+| Left the interview tab or window for more than 3 seconds | 5 | Nova asks the candidate to return at once. 3 seconds is the grace period for accidental clicks. Longer means answers could be looked up. |
+| Left and came back within 3 seconds | 0 (warning only) | Logged so the report is transparent, but not punished. |
+| Screenshot or print key | 5 | Questions must not be captured and shared. |
+| Paste into the answer box | 3 | Answers must be the candidate's own words. |
+| Copy attempt | 2 | Lower than paste: copying alone does not change the answer. |
+| Developer tools shortcut | 2 | Could be used to read the page source. |
+
+Total deduction is capped at **30 points**, so one bad moment cannot erase the whole interview. Every event appears in the report's Integrity section with its reason, time and deduction.
+
+Limits: a web page cannot fully block an operating system screenshot tool. The site blocks the keys it can see, wipes the clipboard, hides the page for a moment and logs the attempt.
+
+## 5. Calibration
+
+Similarity raw cosine is stretched from 0.30 (off topic) to 0.85 (correct answer in own words) onto 0–100. A concept counts as covered by meaning when a 5+ word sentence has cosine ≥ 0.55 with the concept note **and** that concept is the sentence's closest concept. One sentence can earn at most one concept, so a general sentence about the topic cannot tick every concept at once. These values were set from sample answers (correct, partial, off topic) and live in `evaluator.py`.

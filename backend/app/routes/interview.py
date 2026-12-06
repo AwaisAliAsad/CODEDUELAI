@@ -9,14 +9,14 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.deps import get_current_user
-from app.models.evaluation import FacialMetrics
+from app.models.evaluation import FacialMetrics, IntegrityEvent
 from app.models.interview import InterviewSession
 from app.models.question import Question
 from app.models.user import User
-from app.schemas.interview import ChatRequest, ChatTurn, FacialMetricsIn, InterviewSetupRequest, SessionOut
+from app.schemas.interview import ChatRequest, ChatTurn, FacialMetricsIn, IntegrityIn, InterviewSetupRequest, SessionOut
 from app.services import interviewer
 from app.services.report import build_report
-from app.services.rubric import public_rubric
+from app.services.rubric import integrity_penalty, public_rubric
 
 router = APIRouter(prefix="/api/interview", tags=["Interview"])
 
@@ -92,6 +92,19 @@ def chat(session_id: int, payload: ChatRequest, user: User = Depends(get_current
     if session.status != "in_progress":
         raise HTTPException(status_code=400, detail="Start the interview before sending answers.")
     return interviewer.reply(db, session, user, payload.message.strip())
+
+
+@router.post("/session/{session_id}/integrity")
+def report_integrity(session_id: int, payload: IntegrityIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Log a cheating signal from the browser. The server decides the penalty."""
+    session = _own_session(db, session_id, user)
+    if session.status != "in_progress":
+        return {"penalty": 0, "logged": False}
+    penalty = integrity_penalty(payload.kind, payload.duration_ms)
+    kind = "tab_return" if payload.kind == "tab_switch" and not penalty else payload.kind
+    db.add(IntegrityEvent(session_id=session.id, kind=kind, duration_ms=payload.duration_ms, penalty=penalty))
+    db.commit()
+    return {"penalty": penalty, "logged": True}
 
 
 @router.post("/session/{session_id}/finish", response_model=SessionOut)

@@ -8,6 +8,9 @@ Nova runs the conversation like a real interviewer:
 
 Every follow up, hint and short explanation is RETRIEVED from the RAG
 knowledge base (services/rag.py). Nova does not call any LLM API.
+Small talk (greeting, reactions, transitions) is rephrased by a small local
+model (services/llm.py) so Nova does not repeat the same fixed lines.
+Questions and follow ups are always spoken word for word from the knowledge base.
 """
 
 import random
@@ -20,7 +23,7 @@ from app.models.evaluation import AnswerEvaluation
 from app.models.interview import InterviewSession
 from app.models.question import Question
 from app.models.user import User
-from app.services import evaluator, rag
+from app.services import evaluator, llm, rag
 
 INTERVIEWER = {"name": "Nova", "role": "Senior Software Engineer"}
 MAX_FOLLOWUPS = 2
@@ -45,8 +48,10 @@ def _questions(db: Session, session: InterviewSession) -> List[Question]:
     return [by_id[i] for i in session.question_ids if i in by_id]
 
 
-def _say(session: InterviewSession, out: List[Dict], speaker: str, text: str, kind: str) -> None:
+def _say(session: InterviewSession, out: List[Dict], speaker: str, text: str, kind: str, concept: str = None) -> None:
     msg = {"speaker": speaker, "text": text, "kind": kind}
+    if concept:
+        msg["concept"] = concept
     out.append(msg)
     session.transcript = [*(session.transcript or []), msg]  # reassign so SQLAlchemy saves the JSON
 
@@ -100,14 +105,14 @@ def _next_or_finish(session: InterviewSession, questions: List[Question], out: L
     session.followup_count = 0
     if session.current_index >= len(questions):
         session.current_index = len(questions)
-        _say(
-            session, out, "AI",
-            f"That was the last question. Thanks {user.full_name.split()[0]}, you did well to get through all of it. "
-            "Click End interview whenever you're ready and I'll prepare your report.",
-            "closing",
+        first = user.full_name.split()[0]
+        closing = llm.phrase(
+            f"That was the last question. Thanks {first}, you did well to get through all of it.",
+            context="The interview just ended.",
         )
+        _say(session, out, "AI", f"{closing} Click End interview whenever you're ready and I'll prepare your report.", "closing")
         return _state(session, questions, "done")
-    _say(session, out, "AI", random.choice(TRANSITIONS), "transition")
+    _say(session, out, "AI", llm.phrase(random.choice(TRANSITIONS), context="Moving to the next interview question."), "transition")
     return _ask_question(session, questions, out)
 
 
@@ -131,10 +136,13 @@ def start(db: Session, session: InterviewSession, user: User) -> Dict:
     session.current_index = 0
     session.followup_count = 0
     session.transcript = []
+    hello = llm.phrase(
+        f"Hi {first_name}, I'm {INTERVIEWER['name']}, a {INTERVIEWER['role'].lower()} here at CodeDuel. Nice to meet you.",
+        context=f"Start of a mock interview with {first_name}.",
+    )
     _say(
         session, out, "AI",
-        f"Hi {first_name}, I'm {INTERVIEWER['name']}, a {INTERVIEWER['role'].lower()} here at CodeDuel. "
-        f"Today we'll go through {len(questions)} {session.topic} questions at {session.difficulty.lower()} level. "
+        f"{hello} Today we'll go through {len(questions)} {session.topic} questions at {session.difficulty.lower()} level. "
         "Think out loud, take your time, and if you get stuck just ask me for a hint or to repeat the question.",
         "greeting",
     )
@@ -182,7 +190,8 @@ def reply(db: Session, session: InterviewSession, user: User, message: str) -> D
             _save(db, session, q, message, is_followup=False, scores=None)
         notes = rag.retrieve(_current_prompt(session, q), q.topic, "note", concepts=missing, k=1)
         teach = f" Quick pointer for later: {notes[0]['text']}" if notes else ""
-        _say(session, out, "AI", f"No problem, that one is tricky.{teach}", "ack")
+        comfort = llm.phrase("No problem, that one is tricky.", context="The candidate skipped a question.")
+        _say(session, out, "AI", f"{comfort}{teach}", "ack")
         state = _next_or_finish(session, questions, out, user)
         db.commit()
         return {"messages": out, "state": state, "evaluation": None}
@@ -202,6 +211,7 @@ def reply(db: Session, session: InterviewSession, user: User, message: str) -> D
         ack = random.choice(PARTIAL)
     else:
         ack = random.choice(WEAK)
+    ack = llm.phrase(ack, context=f"Reacting to the candidate's answer. Answer quality: {round(quality)} out of 100.")
 
     # Ask a follow up on a missed concept (retrieved from the knowledge base)
     if still_missing and session.followup_count < MAX_FOLLOWUPS:
@@ -210,8 +220,16 @@ def reply(db: Session, session: InterviewSession, user: User, message: str) -> D
         hit = next((h for h in hits if h["question_id"] == q.id), hits[0] if hits else None)
         if hit:
             session.followup_count += 1
+            weak = hit["concept"]
             _say(session, out, "AI", ack, "ack")
-            _say(session, out, "AI", hit["text"], "followup")
+            # Tell the candidate exactly which concept was weak and why the follow up is coming
+            _say(
+                session, out, "AI",
+                f"One thing I noticed: your answer didn't really cover {weak}, and that's a key part of this question. "
+                f"So my follow up is about {weak}.",
+                "weak_concept", concept=weak,
+            )
+            _say(session, out, "AI", hit["text"], "followup", concept=weak)
             db.commit()
             return {"messages": out, "state": _state(session, questions, "followup", hit["text"]), "evaluation": scores}
 

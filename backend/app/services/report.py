@@ -4,15 +4,16 @@ and feedback. Improvement tips are RETRIEVED from the RAG knowledge base.
 """
 
 from collections import Counter
+from datetime import timezone
 from typing import Dict, List
 
 from sqlalchemy.orm import Session
 
-from app.models.evaluation import AnswerEvaluation, FacialMetrics
+from app.models.evaluation import AnswerEvaluation, FacialMetrics, IntegrityEvent
 from app.models.interview import InterviewSession
 from app.models.question import Question
 from app.services import rag
-from app.services.rubric import score_criteria
+from app.services.rubric import INTEGRITY_CAP, INTEGRITY_RULES, score_criteria
 
 MIN_CAMERA_SAMPLES = 5
 
@@ -77,6 +78,21 @@ def _feedback(session: InterviewSession, rows: List[Dict], criteria: List[Dict],
     return {"summary": summary, "strengths": strengths, "improvements": improvements, "behaviour_tip": behaviour_tip}
 
 
+def _integrity(db: Session, session: InterviewSession) -> Dict:
+    """Every cheating signal with its reason, time and deduction."""
+    events = db.query(IntegrityEvent).filter_by(session_id=session.id).order_by(IntegrityEvent.id).all()
+    rows = [{
+        "kind": e.kind,
+        "label": INTEGRITY_RULES.get(e.kind, {}).get("label", e.kind),
+        "reason": INTEGRITY_RULES.get(e.kind, {}).get("reason", ""),
+        "seconds_away": round(e.duration_ms / 1000, 1) if e.duration_ms else None,
+        "penalty": e.penalty,
+        "at": e.created_at.replace(tzinfo=timezone.utc).isoformat() if e.created_at else None,  # SQLite drops the zone
+    } for e in events]
+    raw = sum(e.penalty for e in events)
+    return {"penalty": round(min(raw, INTEGRITY_CAP), 1), "cap": INTEGRITY_CAP, "events": rows}
+
+
 def build_report(db: Session, session: InterviewSession) -> Dict:
     questions_by_id = {q.id: q for q in db.query(Question).filter(Question.id.in_(session.question_ids)).all()}
     questions = [questions_by_id[i] for i in session.question_ids if i in questions_by_id]
@@ -98,7 +114,12 @@ def build_report(db: Session, session: InterviewSession) -> Dict:
     behaviour_points = round(sum(c["points"] for c in criteria if c["group"] == "behaviour"), 1)
     answer_points = round(sum(c["points"] for c in criteria if c["group"] == "answer"), 1)
 
+    integrity = _integrity(db, session)
+    rubric_total = round(behaviour_points + answer_points, 1)
+
     warnings = []
+    if integrity["penalty"]:
+        warnings.append(f"{integrity['penalty']} points were deducted for integrity issues. See the Integrity section for each reason.")
     if not camera_ok:
         warnings.append("Camera was not detected during the interview, so all behaviour criteria scored 0.")
     unanswered = sum(1 for r in rows if not r["answered"])
@@ -110,7 +131,9 @@ def build_report(db: Session, session: InterviewSession) -> Dict:
         "topic": session.topic,
         "difficulty": session.difficulty,
         "status": session.status,
-        "total_score": round(behaviour_points + answer_points, 1),
+        "total_score": round(max(0.0, rubric_total - integrity["penalty"]), 1),
+        "rubric_score": rubric_total,
+        "integrity": integrity,
         "behaviour_score": behaviour_points,
         "answer_score": answer_points,
         "criteria": criteria,

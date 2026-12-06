@@ -147,10 +147,49 @@ def score_criteria(raw: Dict[str, float]) -> List[Dict]:
     return results
 
 
+# ---------------------------------------------------------------- integrity
+# Deductions for cheating signals, taken from the final total after the rubric.
+# A tab switch is only penalised if the candidate stays away longer than the grace period
+# (Nova asks them to come back first). Total deduction is capped so one mistake
+# cannot wipe out a whole interview.
+
+TAB_GRACE_SECONDS = 3
+INTEGRITY_CAP = 30
+
+INTEGRITY_RULES: Dict[str, Dict] = {
+    "tab_switch": {"label": "Left the interview screen", "penalty": 5,
+                   "reason": "Switched tab or window for more than 3 seconds. Looking up answers is not allowed."},
+    "tab_return": {"label": "Left the screen briefly", "penalty": 0,
+                   "reason": "Switched away but came back within 3 seconds. Warning only."},
+    "screenshot": {"label": "Screenshot attempt", "penalty": 5,
+                   "reason": "Pressed a screenshot or print key. Interview questions must not be captured."},
+    "copy": {"label": "Copy attempt", "penalty": 2,
+             "reason": "Tried to copy interview content."},
+    "paste": {"label": "Paste attempt", "penalty": 3,
+              "reason": "Tried to paste text into the answer. Answers must be your own words."},
+    "devtools": {"label": "Developer tools shortcut", "penalty": 2,
+                 "reason": "Tried to open developer tools or view the page source."},
+}
+
+
+def integrity_penalty(kind: str, duration_ms: int = 0) -> float:
+    rule = INTEGRITY_RULES.get(kind)
+    if not rule:
+        return 0.0
+    if kind == "tab_switch" and duration_ms < TAB_GRACE_SECONDS * 1000:
+        return 0.0
+    return float(rule["penalty"])
+
+
 def public_rubric() -> Dict:
     return {
         "levels": LEVELS,
         "behaviour_weight": BEHAVIOUR_WEIGHT,
         "answer_weight": ANSWER_WEIGHT,
         "criteria": RUBRIC,
+        "integrity": {
+            "grace_seconds": TAB_GRACE_SECONDS,
+            "cap": INTEGRITY_CAP,
+            "rules": [{"kind": k, **v} for k, v in INTEGRITY_RULES.items() if v["penalty"]],
+        },
     }

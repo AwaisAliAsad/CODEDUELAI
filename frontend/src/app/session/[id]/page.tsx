@@ -4,10 +4,10 @@
 
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { CheckCircle, Circle, SpeakerHigh, Warning } from "@phosphor-icons/react";
+import { CheckCircle, Circle, SpeakerHigh, Warning, ShieldCheck } from "@phosphor-icons/react";
 import AppHeader from "@/components/ui/AppHeader";
 import { Button } from "@/components/ui/Button";
-import NovaAvatar from "@/components/interview/NovaAvatar";
+import NovaAgent from "@/components/interview/NovaAgent";
 import CameraTile from "@/components/interview/CameraTile";
 import { useAuth } from "@/hooks/useAuth";
 import { useFaceMonitor } from "@/hooks/useFaceMonitor";
@@ -56,7 +56,7 @@ export default function Lobby() {
         <div className="grid gap-6 lg:grid-cols-2">
           {/* Meet Nova */}
           <section className="card flex flex-col items-center gap-6 p-8 text-center">
-            <NovaAvatar mood={voice.speaking ? "speaking" : "idle"} size={180} />
+            <NovaAgent mood={voice.speaking ? "speaking" : "idle"} className="aspect-square w-full max-w-xs" />
             <div>
               <p className="caption-4 text-accent">Your interviewer</p>
               <h1 className="heading-5 mt-2">Meet Nova</h1>
@@ -112,6 +112,17 @@ export default function Lobby() {
                 <SpeakerHigh size={16} />
                 {voice.speaking ? "Playing" : "Play test voice"}
               </Button>
+            </div>
+
+            <div className="card p-4">
+              <p className="flex items-center gap-2 title-4">
+                <ShieldCheck size={18} className="text-accent" /> Interview rules
+              </p>
+              <ul className="mt-2 flex list-disc flex-col gap-1 pl-5 caption-2 text-muted">
+                <li>Stay on this tab. If you switch away, Nova asks you to return. After 3 seconds, 5 marks are deducted.</li>
+                <li>Copying, pasting and screenshots are blocked and recorded.</li>
+                <li>Every deduction and its reason is listed in your report.</li>
+              </ul>
             </div>
 
             {!live.faceVisible && (

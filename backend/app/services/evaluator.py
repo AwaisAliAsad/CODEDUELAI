@@ -51,15 +51,21 @@ def concept_coverage(question: Question, answer: str) -> Dict:
             missing.append(concept)
 
     # Semantic pass: catches answers that explain an idea in their own words.
+    # Each sentence can earn at most ONE concept: the concept it is closest to.
+    # (Without this, one general sentence on the topic would match every concept.)
     sentences = _sentences(answer, min_words=5)
     if missing and sentences:
         sentence_vecs = rag.embed(sentences)
-        concept_vecs = rag.embed([f"{c['name']}: {c['note']}" for c in missing])
-        best = (concept_vecs @ sentence_vecs.T).max(axis=1)
-        for concept, score in zip(missing[:], best):
-            if score >= CONCEPT_MATCH_THRESHOLD:
-                covered.append(concept["name"])
-                missing.remove(concept)
+        concept_vecs = rag.embed([f"{c['name']}: {c['note']}" for c in question.concepts])
+        sims = sentence_vecs @ concept_vecs.T  # sentences x all concepts
+        missing_names = {c["name"] for c in missing}
+        for row in sims:
+            best = int(row.argmax())
+            name = question.concepts[best]["name"]
+            if row[best] >= CONCEPT_MATCH_THRESHOLD and name in missing_names:
+                covered.append(name)
+                missing_names.discard(name)
+        missing = [c for c in missing if c["name"] in missing_names]
 
     total = len(question.concepts) or 1
     return {

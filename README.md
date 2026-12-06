@@ -2,15 +2,16 @@
 
 Live AI mock interview platform. **Nova**, an AI interviewer character, asks questions out loud, listens, asks follow ups, and scores the candidate on a published rubric (50% behaviour, 50% answers).
 
-**No LLM API is used.** Follow ups, hints and feedback are retrieved from a curated knowledge base with RAG (ChromaDB + local sentence-transformer embeddings).
+**No LLM API is used.** Follow ups, hints and feedback are retrieved from a curated knowledge base with RAG (ChromaDB + local sentence-transformer embeddings). A small local model (Qwen2.5 1.5B, runs on this computer) only rephrases Nova's small talk so she does not repeat fixed lines; questions and follow ups are always spoken word for word from the knowledge base.
 
 ## What is implemented
 
 | Module | Feature |
 |---|---|
-| M1 Auth | Sign up, log in, JWT |
+| M1 Auth | Sign up, log in, JWT, profile page (details, picture upload, password change), side menu |
 | M3 Interview setup | Topic (6), level (3), 1–5 questions, lobby with camera/mic/speaker check |
-| M4 AI interviewer | Nova avatar, text to speech, speech to text (hands free, auto send after a pause), follow ups, hints, repeat, skip, camera nudges |
+| M4 AI interviewer | Nova as a 3D talking avatar (TalkingHead, lip sync) with a natural neural voice (Kokoro, runs in the browser), speech to text (hands free), follow ups that first tell the candidate which concept was weak, hints, repeat, skip, camera nudges |
+| M4 Integrity | Tab switch detection (Nova asks you to return, 5 marks after 3 s), copy, paste, right click and screenshot keys blocked and logged, deductions with reasons in the report |
 | M4 Behaviour | Face-API.js in the browser: presence, eye contact (landmarks), composure. Video never uploaded |
 | M5 Evaluation | RAG similarity, concept coverage (keyword + semantic), communication clarity |
 | M5 Rubric | 6 criteria, 4 level BARS scale, documented in `docs/RUBRIC.md` |
@@ -34,19 +35,21 @@ fyp implementation/
 │           ├── rag.py             ChromaDB vector store: index + retrieve
 │           ├── evaluator.py       scores one answer (concepts, accuracy, clarity)
 │           ├── interviewer.py     Nova: conversation logic (follow up, hint, skip…)
+│           ├── llm.py             local Qwen model that rephrases Nova's small talk
 │           ├── rubric.py          rubric weights, levels, descriptors
 │           ├── report.py          final report + RAG feedback
 │           └── seed.py            loads JSON into DB
 └── frontend/                      Next.js 14 + Tailwind
     └── src/
         ├── app/                   pages: / (landing), auth, dashboard, setup,
-        │                          session/[id] (lobby), interview/[id] (live), report/[id]
+        │                          session/[id] (lobby), interview/[id] (live), report/[id], profile
         ├── components/
         │   ├── landing/           landing page sections
-        │   ├── interview/         NovaAvatar, ChatPanel, CameraTile
-        │   └── ui/                Button, Logo, AppHeader, Reveal
-        ├── hooks/                 useAuth, useFaceMonitor, useVoice
-        └── lib/api.ts             all backend calls + types
+        │   ├── interview/         NovaAgent (3D), NovaAvatar (2D fallback), ChatPanel, CameraTile
+        │   ├── ContentGuard.tsx   blocks copy, paste, screenshots keys
+        │   └── ui/                Button, Logo, AppHeader (side menu), UserAvatar, Reveal
+        ├── hooks/                 useAuth, useFaceMonitor, useVoice, useIntegrity
+        └── lib/                   api.ts (backend calls + types), nova.ts (3D avatar + voice)
 ```
 
 ## Run
@@ -59,6 +62,12 @@ pip install -r requirements.txt
 uvicorn app.main:app --reload --port 8000
 ```
 
+Optional, once: download Nova's local model (about 3 GB). Without it Nova uses template sentences.
+```bash
+python -c "from huggingface_hub import snapshot_download; snapshot_download('Qwen/Qwen2.5-1.5B-Instruct')"
+```
+Set `LLM_ENABLED=false` in `backend/.env` to turn it off.
+
 Frontend:
 ```bash
 cd frontend
@@ -66,11 +75,11 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:3000 in **Chrome or Edge** (needed for voice input) and allow camera and microphone.
+Open http://localhost:3000 in **Chrome or Edge** (needed for voice input) and allow camera and microphone. The first visit downloads Nova's 3D model and voice (about 100 MB, cached after that). Until the voice is ready, the browser voice is used.
 
 ## Interview flow
 
 1. Setup → choose topic, level, questions
 2. Lobby → meet Nova, check camera, mic and speakers
-3. Live interview → Nova speaks, you answer by voice or typing. Missed concepts get up to 2 follow ups. Say "hint", "repeat" or "skip" any time
-4. Report → rubric score with explanation
+3. Live interview → Nova speaks, you answer by voice or typing. For a missed concept Nova first says which concept was weak, then asks up to 2 follow ups. Say "hint", "repeat" or "skip" any time. Stay on the tab: leaving for more than 3 seconds deducts marks
+4. Report → rubric score with explanation, integrity deductions with reasons

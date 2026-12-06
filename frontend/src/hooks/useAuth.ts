@@ -15,6 +15,9 @@ export function useAuth() {
       return;
     }
     setUser(getStoredUser());
+    const refresh = () => setUser(getStoredUser());
+    window.addEventListener("codeduel:user", refresh); // profile was edited
+    return () => window.removeEventListener("codeduel:user", refresh);
   }, [router]);
 
   return user;

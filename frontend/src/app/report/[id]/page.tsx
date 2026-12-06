@@ -4,7 +4,7 @@
 
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
-import { ArrowRight, CaretDown, CheckCircle, Lightbulb, Warning, XCircle } from "@phosphor-icons/react";
+import { ArrowRight, CaretDown, CheckCircle, Lightbulb, ShieldCheck, ShieldWarning, Warning, XCircle } from "@phosphor-icons/react";
 import AppHeader from "@/components/ui/AppHeader";
 import { ButtonLink } from "@/components/ui/Button";
 import { useAuth } from "@/hooks/useAuth";
@@ -73,6 +73,11 @@ export default function ReportPage() {
               <HalfBar label="Behaviour (facial activity)" points={report.behaviour_score} max={rubric.behaviour_weight} tone="bg-accent" />
               <HalfBar label="Answer quality" points={report.answer_score} max={rubric.answer_weight} tone="bg-white" />
             </div>
+            {report.integrity.penalty > 0 && (
+              <p className="mt-2 caption-2 text-muted">
+                Rubric score {report.rubric_score} minus <span className="text-danger">{report.integrity.penalty}</span> integrity deduction = {report.total_score}
+              </p>
+            )}
           </div>
         </section>
 
@@ -101,6 +106,51 @@ export default function ReportPage() {
           </div>
           <CriteriaGroup title={`Behaviour · ${rubric.behaviour_weight} points`} items={behaviour} rubric={rubric} />
           <CriteriaGroup title={`Answer quality · ${rubric.answer_weight} points`} items={answer} rubric={rubric} />
+        </section>
+
+        {/* Integrity */}
+        <section className="card mt-8 p-6" aria-labelledby="integrity">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h2 id="integrity" className="flex items-center gap-2 heading-6">
+                {report.integrity.events.some((e) => e.penalty > 0) ? (
+                  <ShieldWarning size={22} className="text-danger" />
+                ) : (
+                  <ShieldCheck size={22} className="text-accent" />
+                )}
+                Integrity
+              </h2>
+              <p className="mt-1 caption-2 text-muted">
+                Tab switches over {rubric.integrity.grace_seconds} seconds, screenshots, copy and paste are deducted from the total (up to {rubric.integrity.cap} points).
+              </p>
+            </div>
+            <span className={`chip ${report.integrity.penalty ? "border-danger/50 text-danger" : "border-accent/50 text-accent"}`}>
+              {report.integrity.penalty ? `−${report.integrity.penalty} points` : "No deductions"}
+            </span>
+          </div>
+          {report.integrity.events.length === 0 ? (
+            <p className="mt-4 body-6 text-muted">You stayed on the interview screen the whole time. Well done.</p>
+          ) : (
+            <ul className="mt-4 flex flex-col gap-2">
+              {report.integrity.events.map((e, i) => (
+                <li key={i} className="flex items-start justify-between gap-4 rounded-xl border border-line bg-surface-2 px-4 py-3">
+                  <div>
+                    <p className="body-4">
+                      {e.label}
+                      {e.seconds_away ? <span className="caption-5 text-muted"> · {e.seconds_away}s away</span> : null}
+                    </p>
+                    <p className="caption-2 text-muted">{e.reason}</p>
+                  </div>
+                  <div className="shrink-0 text-right">
+                    <p className={`body-4 tabular-nums ${e.penalty ? "text-danger" : "text-muted"}`}>{e.penalty ? `−${e.penalty}` : "Warning"}</p>
+                    <p className="caption-5 text-faint">
+                      {new Date(e.at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
+                    </p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
 
         {/* Feedback */}

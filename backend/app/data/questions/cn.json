@@ -1,0 +1,104 @@
+{
+  "topic": "CN",
+  "questions": [
+    {
+      "difficulty": "Easy",
+      "prompt": "What is the difference between TCP and UDP?",
+      "reference_answer": "TCP is connection oriented: it sets up a connection with a three way handshake and guarantees reliable, ordered delivery using acknowledgements, retransmission, flow control and congestion control. UDP is connectionless and sends independent datagrams with no guarantee of delivery or order, so it has lower overhead and latency. TCP suits web and email; UDP suits video calls, gaming and DNS.",
+      "concepts": [
+        {"name": "connection oriented", "aliases": ["three way handshake", "handshake", "connection"], "followup": "What happens during the TCP three way handshake?", "note": "TCP is connection oriented and starts with a SYN, SYN ACK, ACK handshake."},
+        {"name": "reliable delivery", "aliases": ["reliable", "acknowledgement", "retransmission", "guaranteed"], "followup": "How does TCP know a packet was lost?", "note": "TCP guarantees delivery with acknowledgements and retransmission."},
+        {"name": "connectionless", "aliases": ["no connection", "datagram", "no guarantee"], "followup": "Why would anyone choose a protocol without delivery guarantees?", "note": "UDP is connectionless and sends datagrams without guarantees."},
+        {"name": "low latency", "aliases": ["faster", "video", "gaming", "streaming", "dns"], "followup": "Why do video calls usually prefer UDP?", "note": "UDP has lower latency, which suits real time apps where late data is useless."}
+      ]
+    },
+    {
+      "difficulty": "Easy",
+      "prompt": "Name the layers of the OSI model and briefly say what each does.",
+      "reference_answer": "The OSI model has seven layers: physical sends raw bits, data link handles frames and MAC addresses, network routes packets using IP addresses, transport gives end to end delivery with TCP or UDP, session manages sessions, presentation handles encoding and encryption, and application provides network services like HTTP. The TCP/IP model merges these into four layers.",
+      "concepts": [
+        {"name": "physical and data link", "aliases": ["physical", "data link", "mac address", "frames", "bits"], "followup": "What is the job of a MAC address at the data link layer?", "note": "Physical sends bits; data link sends frames between neighbours using MAC addresses."},
+        {"name": "network layer", "aliases": ["network", "routing", "ip address", "packets"], "followup": "Which devices work at the network layer and what do they do?", "note": "The network layer routes packets with IP addresses; routers work here."},
+        {"name": "transport layer", "aliases": ["transport", "tcp", "udp", "ports", "end to end"], "followup": "How do ports help the transport layer?", "note": "The transport layer gives process to process delivery using ports, TCP or UDP."},
+        {"name": "application layer", "aliases": ["application", "http", "presentation", "session"], "followup": "Where do HTTP and TLS fit in the OSI model?", "note": "Session, presentation and application layers serve apps; HTTP is an application protocol."}
+      ]
+    },
+    {
+      "difficulty": "Easy",
+      "prompt": "What is DNS, and how does it resolve a domain name to an IP address?",
+      "reference_answer": "DNS is the domain name system that translates human readable names into IP addresses. The client asks a recursive resolver, which checks its cache; if missing it queries a root server, then the top level domain server such as .com, then the authoritative name server for the domain, and returns the IP address. Answers are cached for their TTL.",
+      "concepts": [
+        {"name": "name to ip", "aliases": ["translates", "ip address", "domain name"], "followup": "Why do we need DNS instead of just using IP addresses?", "note": "DNS translates domain names into IP addresses."},
+        {"name": "recursive resolver", "aliases": ["resolver", "isp", "recursive"], "followup": "What is the difference between recursive and iterative DNS queries?", "note": "A recursive resolver does the lookup work on behalf of the client."},
+        {"name": "root and TLD servers", "aliases": ["root server", "tld", "top level domain", "authoritative"], "followup": "What does the authoritative name server know that the root server does not?", "note": "The lookup goes root server, then TLD server, then the authoritative server."},
+        {"name": "caching", "aliases": ["cache", "ttl", "time to live"], "followup": "What is the risk of a very long DNS TTL?", "note": "DNS answers are cached for their TTL to speed up repeat lookups."}
+      ]
+    },
+    {
+      "difficulty": "Medium",
+      "prompt": "What happens when you type a URL into the browser and press enter?",
+      "reference_answer": "The browser parses the URL and resolves the domain through DNS to get an IP address. It opens a TCP connection with a three way handshake and, for HTTPS, performs a TLS handshake. It sends an HTTP request, the server returns a response with HTML, and the browser parses HTML, CSS and JavaScript, fetches more resources and renders the page.",
+      "concepts": [
+        {"name": "DNS lookup", "aliases": ["dns", "resolve the domain", "ip address"], "followup": "Where can the DNS answer be cached before any network request?", "note": "First the browser resolves the domain to an IP with DNS, checking caches."},
+        {"name": "TCP connection", "aliases": ["three way handshake", "tcp", "handshake"], "followup": "Why does a new connection add latency?", "note": "Then it opens a TCP connection with a three way handshake."},
+        {"name": "TLS handshake", "aliases": ["tls", "https", "ssl", "certificate", "encryption"], "followup": "What does the TLS handshake achieve?", "note": "For HTTPS a TLS handshake verifies the certificate and agrees on encryption keys."},
+        {"name": "rendering", "aliases": ["render", "parse html", "dom", "http request", "response"], "followup": "What steps does the browser take to turn HTML into pixels?", "note": "The browser sends the HTTP request, parses the response into the DOM and renders the page."}
+      ]
+    },
+    {
+      "difficulty": "Medium",
+      "prompt": "Explain TCP flow control and congestion control. How are they different?",
+      "reference_answer": "Flow control stops the sender from overwhelming the receiver; the receiver advertises a receive window and the sender keeps unacknowledged data within it. Congestion control stops senders from overwhelming the network; TCP uses slow start, congestion avoidance with additive increase multiplicative decrease, and reacts to packet loss with fast retransmit and fast recovery.",
+      "concepts": [
+        {"name": "receiver window", "aliases": ["receive window", "rwnd", "sliding window", "flow control"], "followup": "What happens when the receiver advertises a window of zero?", "note": "Flow control uses the receiver's advertised window so the receiver is not overwhelmed."},
+        {"name": "slow start", "aliases": ["exponential", "cwnd", "congestion window"], "followup": "Why does slow start grow exponentially at first?", "note": "Slow start doubles the congestion window each round trip until a threshold."},
+        {"name": "AIMD", "aliases": ["additive increase", "multiplicative decrease", "congestion avoidance"], "followup": "Why decrease multiplicatively but increase additively?", "note": "AIMD grows the window slowly and halves it on loss, which is fair and stable."},
+        {"name": "network congestion", "aliases": ["congestion", "packet loss", "routers"], "followup": "How does TCP infer congestion without any message from routers?", "note": "Congestion control protects the network and uses packet loss as the signal."}
+      ]
+    },
+    {
+      "difficulty": "Medium",
+      "prompt": "What is subnetting, and why is it useful?",
+      "reference_answer": "Subnetting splits a large IP network into smaller networks by borrowing bits from the host part for a subnet part, defined by a subnet mask or CIDR prefix like /24. It reduces broadcast traffic, improves security by separating departments, and uses address space efficiently. For example a /26 subnet has 64 addresses with 62 usable hosts.",
+      "concepts": [
+        {"name": "subnet mask", "aliases": ["mask", "cidr", "prefix", "/24"], "followup": "How does a subnet mask separate the network and host parts?", "note": "The subnet mask or CIDR prefix decides which bits are network and which are host."},
+        {"name": "host bits", "aliases": ["borrow bits", "network part", "host part"], "followup": "How many usable hosts does a /27 subnet have?", "note": "Subnetting borrows host bits; usable hosts are 2 to the power of host bits minus 2."},
+        {"name": "broadcast domain", "aliases": ["broadcast", "less traffic"], "followup": "Why does a smaller broadcast domain improve performance?", "note": "Smaller subnets mean smaller broadcast domains and less noise."},
+        {"name": "security and organization", "aliases": ["security", "separate departments", "efficient use"], "followup": "How would you subnet a university network between departments?", "note": "Subnets separate groups for security and use addresses efficiently."}
+      ]
+    },
+    {
+      "difficulty": "Hard",
+      "prompt": "How does HTTPS keep communication secure? Explain the TLS handshake.",
+      "reference_answer": "HTTPS is HTTP over TLS. In the handshake, the client and server agree on a cipher suite, the server sends its certificate signed by a trusted certificate authority, and the client verifies it. They use asymmetric cryptography such as Diffie Hellman key exchange to agree on a shared session key, then switch to fast symmetric encryption for the data, with message authentication to ensure integrity.",
+      "concepts": [
+        {"name": "certificate authority", "aliases": ["certificate", "ca", "signed", "trust"], "followup": "How does the browser know the certificate is genuine?", "note": "The server's certificate is signed by a certificate authority the browser trusts."},
+        {"name": "asymmetric encryption", "aliases": ["public key", "private key", "key exchange", "diffie hellman"], "followup": "Why is asymmetric crypto used only during the handshake?", "note": "Asymmetric crypto or Diffie Hellman exchanges a shared secret safely."},
+        {"name": "symmetric session key", "aliases": ["symmetric", "session key", "aes"], "followup": "Why switch to symmetric encryption for the actual data?", "note": "Data is then encrypted with a fast symmetric session key like AES."},
+        {"name": "integrity", "aliases": ["mac", "tampering", "authentication"], "followup": "How does TLS detect if someone modified the data in transit?", "note": "Message authentication codes protect integrity against tampering."}
+      ]
+    },
+    {
+      "difficulty": "Hard",
+      "prompt": "Compare HTTP/1.1, HTTP/2 and HTTP/3.",
+      "reference_answer": "HTTP/1.1 uses text messages and keep alive connections but suffers head of line blocking, so browsers open several connections. HTTP/2 is binary and multiplexes many streams over one TCP connection with header compression, but TCP packet loss still blocks all streams. HTTP/3 runs over QUIC on UDP, giving independent streams without TCP head of line blocking and faster connection setup with built in TLS 1.3.",
+      "concepts": [
+        {"name": "head of line blocking", "aliases": ["head-of-line", "blocking", "hol"], "followup": "Why does HTTP/2 still suffer head of line blocking at the TCP level?", "note": "Head of line blocking means one slow or lost item delays everything behind it."},
+        {"name": "multiplexing", "aliases": ["multiple streams", "streams", "one connection"], "followup": "What does multiplexing change compared to HTTP/1.1?", "note": "HTTP/2 multiplexes many streams over one connection."},
+        {"name": "header compression", "aliases": ["hpack", "binary", "binary framing"], "followup": "Why does header compression help so much on the web?", "note": "HTTP/2 uses binary framing and HPACK header compression."},
+        {"name": "QUIC", "aliases": ["udp", "http/3", "quic"], "followup": "Why was QUIC built on UDP instead of changing TCP?", "note": "HTTP/3 runs on QUIC over UDP with built in TLS 1.3 and independent streams."}
+      ]
+    },
+    {
+      "difficulty": "Hard",
+      "prompt": "How does NAT work, and what problems does it introduce?",
+      "reference_answer": "Network address translation lets many devices with private IP addresses share one public IP. The router rewrites the source address and port of outgoing packets and stores the mapping in a translation table, then rewrites replies back to the right device. It saves IPv4 addresses and hides internal hosts, but it breaks end to end connectivity, makes incoming connections and peer to peer hard, and needs workarounds like port forwarding or STUN.",
+      "concepts": [
+        {"name": "private ip", "aliases": ["private address", "192.168", "public ip", "shared ip"], "followup": "Which IP ranges are reserved as private?", "note": "NAT maps many private IP addresses to one public IP."},
+        {"name": "translation table", "aliases": ["mapping", "port mapping", "pat", "rewrite"], "followup": "How does the router know which device a reply belongs to?", "note": "The router keeps a translation table of address and port mappings."},
+        {"name": "ipv4 shortage", "aliases": ["save addresses", "address exhaustion", "ipv4"], "followup": "Would NAT still be needed in a full IPv6 world?", "note": "NAT became popular because of IPv4 address exhaustion."},
+        {"name": "end to end connectivity", "aliases": ["incoming connections", "peer to peer", "port forwarding", "stun"], "followup": "How do video call apps connect two users behind NAT?", "note": "NAT breaks incoming and peer to peer connections; port forwarding and STUN help."}
+      ]
+    }
+  ]
+}

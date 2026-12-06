@@ -1,0 +1,104 @@
+{
+  "topic": "System Design",
+  "questions": [
+    {
+      "difficulty": "Easy",
+      "prompt": "What is the difference between vertical scaling and horizontal scaling?",
+      "reference_answer": "Vertical scaling means adding more power such as CPU or RAM to a single server; it is simple but has a hardware limit and a single point of failure. Horizontal scaling means adding more servers and spreading the load with a load balancer; it scales further and improves availability but needs stateless services and handles more complexity.",
+      "concepts": [
+        {"name": "vertical scaling", "aliases": ["scale up", "bigger machine", "more cpu", "more ram"], "followup": "What is the main limit of vertical scaling?", "note": "Vertical scaling upgrades one machine; it hits a hardware ceiling."},
+        {"name": "horizontal scaling", "aliases": ["scale out", "more servers", "more machines"], "followup": "What changes in your app when you scale horizontally?", "note": "Horizontal scaling adds more machines that share the load."},
+        {"name": "single point of failure", "aliases": ["spof", "availability", "fault tolerance"], "followup": "How does horizontal scaling improve availability?", "note": "One big server is a single point of failure; many servers can survive one failing."},
+        {"name": "stateless", "aliases": ["load balancer", "session", "shared state"], "followup": "Why must services be stateless to scale horizontally?", "note": "Stateless services behind a load balancer let any server handle any request."}
+      ]
+    },
+    {
+      "difficulty": "Easy",
+      "prompt": "What is a load balancer, and what strategies can it use to distribute traffic?",
+      "reference_answer": "A load balancer sits in front of a group of servers and distributes incoming requests among them to avoid overloading any one server and to improve availability. Strategies include round robin, least connections, weighted distribution and IP hash for sticky sessions. It also runs health checks to stop sending traffic to failed servers.",
+      "concepts": [
+        {"name": "distribute requests", "aliases": ["distribute", "spread traffic", "share the load"], "followup": "Where would you place a load balancer in a typical web app?", "note": "A load balancer distributes incoming requests across servers."},
+        {"name": "round robin", "aliases": ["in turn", "rotation"], "followup": "When is round robin a poor choice?", "note": "Round robin sends requests to servers in turn."},
+        {"name": "least connections", "aliases": ["least loaded", "weighted", "ip hash"], "followup": "Why might least connections beat round robin for long requests?", "note": "Least connections and weighted strategies adapt to uneven load."},
+        {"name": "health checks", "aliases": ["health check", "failed server", "heartbeat"], "followup": "How does a load balancer know a server is down?", "note": "Health checks remove unhealthy servers from rotation."}
+      ]
+    },
+    {
+      "difficulty": "Easy",
+      "prompt": "What is caching, and where can you place a cache in a web system?",
+      "reference_answer": "Caching stores copies of frequently used data in fast storage so later requests are served quickly and the database load drops. Caches can sit in the browser, at a CDN near users, in the application memory, or in a shared cache like Redis in front of the database. The hard parts are cache invalidation and choosing an eviction policy like LRU and a TTL.",
+      "concepts": [
+        {"name": "faster reads", "aliases": ["fast storage", "reduce load", "frequently used", "latency"], "followup": "What kind of data is a good candidate for caching?", "note": "Caching keeps hot data in fast storage to cut latency and database load."},
+        {"name": "CDN", "aliases": ["content delivery network", "edge", "browser cache"], "followup": "What does a CDN cache and why is it close to the user?", "note": "Browsers and CDNs cache static content close to users."},
+        {"name": "Redis", "aliases": ["memcached", "in memory", "distributed cache"], "followup": "Why use Redis instead of caching inside each app server?", "note": "Shared in memory caches like Redis serve all app servers."},
+        {"name": "invalidation", "aliases": ["stale", "ttl", "eviction", "lru"], "followup": "How would you keep the cache from serving stale data?", "note": "Invalidation, TTLs and eviction policies like LRU keep caches correct and bounded."}
+      ]
+    },
+    {
+      "difficulty": "Medium",
+      "prompt": "How would you design a URL shortener like a tiny link service?",
+      "reference_answer": "The service takes a long URL, generates a short unique key, stores the mapping in a key value database, and redirects short links with an HTTP 301 or 302. Keys can come from base62 encoding of a unique counter or a hash with collision checks. Reads far exceed writes, so a cache like Redis serves hot links, and the database is sharded by key. Analytics can be collected asynchronously.",
+      "concepts": [
+        {"name": "unique key generation", "aliases": ["base62", "hash", "counter", "short code"], "followup": "How do you avoid two URLs getting the same short code?", "note": "Short codes come from base62 encoding of a counter or a hash with collision checks."},
+        {"name": "key value store", "aliases": ["database", "mapping", "nosql"], "followup": "Why is a key value store a good fit here?", "note": "The mapping from code to URL fits a key value store."},
+        {"name": "redirect", "aliases": ["301", "302", "http redirect"], "followup": "Should you use a 301 or a 302 redirect, and why?", "note": "Short links redirect with HTTP 301 (permanent) or 302 (temporary, better for analytics)."},
+        {"name": "read heavy caching", "aliases": ["cache", "read heavy", "redis"], "followup": "How does the read to write ratio shape your design?", "note": "The system is read heavy, so hot links are cached."}
+      ]
+    },
+    {
+      "difficulty": "Medium",
+      "prompt": "What is database sharding, and how would you choose a shard key?",
+      "reference_answer": "Sharding splits a large database horizontally so each shard holds a subset of rows on a different server, increasing storage and throughput. The shard key decides where each row goes, using range, hash or directory based sharding. A good key spreads data and traffic evenly, avoids hot spots and keeps related data together; resharding and cross shard joins are the main pain points.",
+      "concepts": [
+        {"name": "horizontal partitioning", "aliases": ["split rows", "partition", "subset of rows"], "followup": "How is sharding different from replication?", "note": "Sharding is horizontal partitioning of rows across servers."},
+        {"name": "shard key", "aliases": ["partition key", "key"], "followup": "What makes a user id a better shard key than a country?", "note": "The shard key decides which shard stores each row."},
+        {"name": "hot spots", "aliases": ["hotspot", "uneven", "even distribution", "consistent hashing"], "followup": "How does consistent hashing reduce data movement when adding shards?", "note": "A good key spreads load evenly and avoids hot spots; consistent hashing eases resharding."},
+        {"name": "cross shard queries", "aliases": ["cross shard", "joins", "resharding"], "followup": "How would you handle a query that needs data from many shards?", "note": "Cross shard joins and resharding are the main costs of sharding."}
+      ]
+    },
+    {
+      "difficulty": "Medium",
+      "prompt": "What is a message queue, and why would you use one between services?",
+      "reference_answer": "A message queue such as Kafka or RabbitMQ lets a producer send messages that consumers process later. It decouples services so they do not need to be available at the same time, absorbs traffic spikes by buffering work, enables asynchronous processing like sending emails, and allows retries. Designers must handle at least once delivery with idempotent consumers and ordering guarantees.",
+      "concepts": [
+        {"name": "decoupling", "aliases": ["decouple", "independent services", "loose coupling"], "followup": "How does a queue decouple two services?", "note": "Queues decouple producers and consumers in time and failure."},
+        {"name": "asynchronous", "aliases": ["async", "background", "later"], "followup": "Give an example of work that should be done asynchronously.", "note": "Slow work like emails or video processing runs asynchronously."},
+        {"name": "buffering spikes", "aliases": ["spikes", "buffer", "backpressure", "load leveling"], "followup": "How does a queue protect a service during a traffic spike?", "note": "Queues buffer spikes so consumers process at their own pace."},
+        {"name": "idempotent", "aliases": ["at least once", "duplicate", "retries", "exactly once"], "followup": "Why must consumers be idempotent with at least once delivery?", "note": "At least once delivery can duplicate messages, so consumers should be idempotent."}
+      ]
+    },
+    {
+      "difficulty": "Hard",
+      "prompt": "Explain the CAP theorem and how it affects the design of a distributed database.",
+      "reference_answer": "The CAP theorem says that during a network partition a distributed system must choose between consistency, where every read sees the latest write, and availability, where every request gets a response. Partition tolerance is required in practice. CP systems like HBase reject some requests to stay consistent; AP systems like Cassandra stay available and become eventually consistent. PACELC adds the latency versus consistency trade off when there is no partition.",
+      "concepts": [
+        {"name": "consistency", "aliases": ["latest write", "linearizable", "strong consistency"], "followup": "What does consistency mean in CAP compared to ACID?", "note": "CAP consistency means every read returns the latest write."},
+        {"name": "availability", "aliases": ["always responds", "every request gets a response"], "followup": "Can you give an example where availability matters more than consistency?", "note": "Availability means every request gets a non error response."},
+        {"name": "partition tolerance", "aliases": ["network partition", "partition"], "followup": "Why is partition tolerance not really optional?", "note": "Networks fail, so real systems must tolerate partitions and choose C or A."},
+        {"name": "eventual consistency", "aliases": ["eventually consistent", "cassandra", "ap system", "pacelc"], "followup": "How do eventually consistent systems resolve conflicting writes?", "note": "AP systems accept temporary divergence and become eventually consistent."}
+      ]
+    },
+    {
+      "difficulty": "Hard",
+      "prompt": "How would you design a real time chat application like a messaging app?",
+      "reference_answer": "Clients keep a persistent WebSocket connection to chat servers. A message is sent to a chat server, stored durably in a database such as Cassandra partitioned by conversation, and routed to the recipient's server through a pub sub system like Redis or Kafka. Offline users get push notifications and fetch history when they reconnect. Presence, delivery receipts and message ordering per conversation with sequence ids complete the design.",
+      "concepts": [
+        {"name": "WebSocket", "aliases": ["websockets", "persistent connection", "long polling"], "followup": "Why are WebSockets better than polling for chat?", "note": "WebSockets keep a persistent two way connection for real time messages."},
+        {"name": "pub sub", "aliases": ["publish subscribe", "kafka", "redis", "routing"], "followup": "How does a message reach a user connected to a different server?", "note": "A pub sub layer routes messages between chat servers."},
+        {"name": "message storage", "aliases": ["cassandra", "database", "history", "durable"], "followup": "How would you store chat history so it scales?", "note": "Messages are stored durably, partitioned by conversation."},
+        {"name": "offline delivery", "aliases": ["push notification", "offline", "receipts", "presence"], "followup": "What happens when the recipient is offline?", "note": "Offline users get push notifications and sync history on reconnect."}
+      ]
+    },
+    {
+      "difficulty": "Hard",
+      "prompt": "What is rate limiting, and how would you implement it for an API?",
+      "reference_answer": "Rate limiting caps how many requests a client can make in a time window to protect services from abuse and overload. Common algorithms are token bucket, which allows bursts while refilling tokens at a fixed rate, leaky bucket, fixed window and sliding window counters. In a distributed system the counters live in a shared store like Redis with atomic operations, and clients receive HTTP 429 with a retry after header.",
+      "concepts": [
+        {"name": "token bucket", "aliases": ["tokens", "refill", "burst"], "followup": "How does the token bucket allow short bursts?", "note": "Token bucket refills tokens at a fixed rate and allows bursts up to bucket size."},
+        {"name": "sliding window", "aliases": ["fixed window", "window", "leaky bucket"], "followup": "What is the boundary problem with a fixed window counter?", "note": "Fixed windows allow bursts at the edges; sliding windows smooth this."},
+        {"name": "distributed counter", "aliases": ["redis", "shared store", "atomic"], "followup": "How do you keep counters consistent across many API servers?", "note": "Counters live in a shared store like Redis using atomic increments."},
+        {"name": "HTTP 429", "aliases": ["429", "too many requests", "retry after"], "followup": "What should the API return when a client is limited?", "note": "Limited clients get HTTP 429 Too Many Requests with a Retry After header."}
+      ]
+    }
+  ]
+}

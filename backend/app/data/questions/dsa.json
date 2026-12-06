@@ -1,0 +1,104 @@
+{
+  "topic": "DSA",
+  "questions": [
+    {
+      "difficulty": "Easy",
+      "prompt": "What is the difference between a stack and a queue? Give one real use case for each.",
+      "reference_answer": "A stack is last in first out: items are pushed and popped from the top, used for function calls, undo and expression evaluation. A queue is first in first out: items are enqueued at the rear and dequeued from the front, used for task scheduling, printers and breadth first search.",
+      "concepts": [
+        {"name": "LIFO", "aliases": ["last in first out", "last in, first out"], "followup": "Why is a stack a natural fit for function calls?", "note": "A stack is LIFO: the last item pushed is the first one popped."},
+        {"name": "FIFO", "aliases": ["first in first out", "first in, first out"], "followup": "Why would a print queue be unfair if it used a stack?", "note": "A queue is FIFO: the first item added is the first one removed."},
+        {"name": "push and pop", "aliases": ["push", "pop"], "followup": "What is the time complexity of push and pop, and why?", "note": "Stack operations push and pop both run in O(1) at the top."},
+        {"name": "enqueue and dequeue", "aliases": ["enqueue", "dequeue", "front and rear"], "followup": "How would you implement a queue efficiently with an array?", "note": "Queue operations enqueue at the rear and dequeue at the front, often with a circular buffer."}
+      ]
+    },
+    {
+      "difficulty": "Easy",
+      "prompt": "Compare arrays and linked lists. When would you use each?",
+      "reference_answer": "An array stores elements in contiguous memory, gives O(1) random access by index, but inserting or deleting in the middle costs O(n) because elements shift. A linked list stores nodes connected by pointers, allows O(1) insertion and deletion once you have the node, but access by index is O(n) and it uses extra memory for pointers. Use arrays for frequent reads by index and linked lists for frequent insertions and deletions.",
+      "concepts": [
+        {"name": "contiguous memory", "aliases": ["contiguous", "continuous memory", "cache friendly"], "followup": "Why does contiguous memory make arrays faster in practice?", "note": "Arrays live in contiguous memory, which allows index arithmetic and good cache performance."},
+        {"name": "random access", "aliases": ["access by index", "o(1) access", "indexing"], "followup": "Why is access by index O(n) in a linked list?", "note": "Arrays give O(1) random access; linked lists must walk node by node, O(n)."},
+        {"name": "pointers", "aliases": ["nodes", "next pointer", "references"], "followup": "What extra cost do the pointers in a linked list bring?", "note": "Linked list nodes store pointers to the next node, which costs extra memory."},
+        {"name": "insertion and deletion", "aliases": ["insert", "delete", "shifting"], "followup": "Why is inserting in the middle of an array expensive?", "note": "Middle insertion in an array shifts elements, O(n); a linked list relinks pointers in O(1) once the node is found."}
+      ]
+    },
+    {
+      "difficulty": "Easy",
+      "prompt": "What is Big O notation, and what are the time complexities of linear search and binary search?",
+      "reference_answer": "Big O notation describes how the running time or memory of an algorithm grows as the input size grows, usually for the worst case. Linear search checks each element one by one, so it is O(n). Binary search works only on sorted data and halves the search space each step, so it is O(log n).",
+      "concepts": [
+        {"name": "growth rate", "aliases": ["input size", "grows", "upper bound", "worst case"], "followup": "Why do we usually care about the worst case in Big O?", "note": "Big O describes how cost grows with input size, usually as a worst case upper bound."},
+        {"name": "O(n)", "aliases": ["linear time", "linear"], "followup": "Can you think of a case where linear search is actually the better choice?", "note": "Linear search checks every element, which is O(n)."},
+        {"name": "O(log n)", "aliases": ["logarithmic", "log n", "halves"], "followup": "Why does halving the search space give O(log n)?", "note": "Binary search halves the remaining range each step, giving O(log n)."},
+        {"name": "sorted", "aliases": ["sorted array", "ordered"], "followup": "What happens if you run binary search on unsorted data?", "note": "Binary search requires sorted input, otherwise it can discard the half that holds the target."}
+      ]
+    },
+    {
+      "difficulty": "Medium",
+      "prompt": "How does a hash table handle collisions, and what are the average and worst case lookup times?",
+      "reference_answer": "A hash function maps a key to a bucket index. Collisions happen when two keys map to the same bucket. Separate chaining stores colliding entries in a list or tree at that bucket; open addressing probes for another free slot using linear or quadratic probing. Average lookup is O(1); the worst case is O(n) when many keys collide. Keeping the load factor low through resizing keeps operations fast.",
+      "concepts": [
+        {"name": "hash function", "aliases": ["hashing", "maps a key"], "followup": "What makes a hash function good for a hash table?", "note": "A hash function maps keys to bucket indexes; a good one spreads keys evenly."},
+        {"name": "separate chaining", "aliases": ["chaining", "linked list at each bucket"], "followup": "How does separate chaining behave when one bucket gets very long?", "note": "Separate chaining stores colliding keys in a list at the same bucket."},
+        {"name": "open addressing", "aliases": ["linear probing", "quadratic probing", "probing", "double hashing"], "followup": "What is clustering in linear probing?", "note": "Open addressing finds another free slot by probing, such as linear or quadratic probing."},
+        {"name": "load factor", "aliases": ["resize", "rehash", "rehashing"], "followup": "When and why does a hash table resize itself?", "note": "Load factor is entries divided by buckets; tables rehash into a bigger array when it grows too high."}
+      ]
+    },
+    {
+      "difficulty": "Medium",
+      "prompt": "Explain BFS and DFS on a graph. When would you use each?",
+      "reference_answer": "Breadth first search explores a graph level by level using a queue, and it finds the shortest path in an unweighted graph. Depth first search goes as deep as possible along a path before backtracking, using a stack or recursion, and it suits cycle detection, topological sort and exploring all paths. Both run in O(V + E) time.",
+      "concepts": [
+        {"name": "queue", "aliases": ["level by level", "level order"], "followup": "Why does BFS need a queue rather than a stack?", "note": "BFS uses a queue to visit nodes level by level."},
+        {"name": "stack or recursion", "aliases": ["recursion", "stack", "backtracking"], "followup": "What is the risk of a recursive DFS on a very deep graph?", "note": "DFS uses recursion or an explicit stack and backtracks when it reaches a dead end."},
+        {"name": "shortest path", "aliases": ["unweighted", "fewest edges"], "followup": "Why does BFS give the shortest path only in unweighted graphs?", "note": "BFS finds the shortest path by edge count in an unweighted graph."},
+        {"name": "O(V + E)", "aliases": ["v + e", "vertices and edges"], "followup": "Where do the V and the E in O(V + E) come from?", "note": "Both BFS and DFS visit each vertex and edge once: O(V + E)."}
+      ]
+    },
+    {
+      "difficulty": "Medium",
+      "prompt": "Compare merge sort and quick sort in terms of time complexity, space and stability.",
+      "reference_answer": "Merge sort divides the array in halves, sorts them and merges, always O(n log n), needs O(n) extra space and is stable. Quick sort partitions around a pivot, averages O(n log n) but degrades to O(n squared) with bad pivots, sorts in place with O(log n) stack space, and is not stable. Random or median pivots make the worst case unlikely.",
+      "concepts": [
+        {"name": "divide and conquer", "aliases": ["divide", "merge", "halves"], "followup": "How does divide and conquer apply to both algorithms?", "note": "Both split the problem into smaller parts: merge sort by halves, quick sort by partitions."},
+        {"name": "pivot", "aliases": ["partition", "partitioning"], "followup": "How does pivot choice affect quick sort's worst case?", "note": "Quick sort partitions around a pivot; a bad pivot gives O(n squared)."},
+        {"name": "stable", "aliases": ["stability", "relative order"], "followup": "What does stability mean, and when does it matter?", "note": "A stable sort keeps equal elements in their original order; merge sort is stable."},
+        {"name": "extra space", "aliases": ["in place", "o(n) space", "auxiliary"], "followup": "Why does merge sort need O(n) extra space?", "note": "Merge sort needs an O(n) buffer to merge; quick sort sorts in place."}
+      ]
+    },
+    {
+      "difficulty": "Hard",
+      "prompt": "What is dynamic programming? Explain memoization and tabulation with an example.",
+      "reference_answer": "Dynamic programming solves problems with overlapping subproblems and optimal substructure by storing results of subproblems so each is solved once. Memoization is top down: write the recursion and cache results. Tabulation is bottom up: fill a table from the smallest subproblems upward. Fibonacci drops from exponential time to O(n) with either approach.",
+      "concepts": [
+        {"name": "overlapping subproblems", "aliases": ["same subproblem", "repeated subproblems"], "followup": "How can you tell that a problem has overlapping subproblems?", "note": "DP pays off when the same subproblems repeat, like fib(n-2) in Fibonacci."},
+        {"name": "optimal substructure", "aliases": ["optimal solution", "built from optimal"], "followup": "What does optimal substructure mean in your own words?", "note": "Optimal substructure means the best answer is built from best answers to subproblems."},
+        {"name": "memoization", "aliases": ["top down", "cache", "caching"], "followup": "What is the memory cost of memoization in a deep recursion?", "note": "Memoization is top down recursion with a cache of results."},
+        {"name": "tabulation", "aliases": ["bottom up", "table"], "followup": "Why might tabulation be faster than memoization in practice?", "note": "Tabulation fills a table bottom up, avoiding recursion overhead."}
+      ]
+    },
+    {
+      "difficulty": "Hard",
+      "prompt": "How does Dijkstra's algorithm work, and why does it fail with negative edge weights?",
+      "reference_answer": "Dijkstra finds shortest paths from a source in a weighted graph. It keeps a priority queue of nodes by tentative distance, repeatedly takes the closest unvisited node, marks it final and relaxes its edges. With a binary heap it runs in O((V + E) log V). It assumes a finalized node can never get shorter, which negative edges break; Bellman Ford handles negative weights.",
+      "concepts": [
+        {"name": "priority queue", "aliases": ["min heap", "heap"], "followup": "Why does Dijkstra need a priority queue?", "note": "Dijkstra uses a min priority queue to always expand the closest unvisited node."},
+        {"name": "relaxation", "aliases": ["relax", "update distance"], "followup": "What does relaxing an edge mean?", "note": "Relaxation updates a neighbour's distance if a shorter path through the current node is found."},
+        {"name": "greedy", "aliases": ["closest node", "finalized", "visited"], "followup": "Why is Dijkstra considered a greedy algorithm?", "note": "Dijkstra greedily finalizes the closest node, assuming its distance will never improve."},
+        {"name": "Bellman Ford", "aliases": ["bellman-ford", "negative weights", "negative edge"], "followup": "How does Bellman Ford handle negative edges differently?", "note": "Negative edges break the greedy assumption; Bellman Ford relaxes all edges V minus 1 times instead."}
+      ]
+    },
+    {
+      "difficulty": "Hard",
+      "prompt": "Explain how a balanced binary search tree such as an AVL tree stays balanced, and why balance matters.",
+      "reference_answer": "A binary search tree keeps smaller keys left and larger keys right, so search costs its height. Without balancing, sorted inserts make it a linked list with O(n) height. An AVL tree stores a balance factor, the height difference of the two subtrees, and when it goes beyond one it performs rotations (single or double) to restore balance, keeping height O(log n) for search, insert and delete.",
+      "concepts": [
+        {"name": "height", "aliases": ["o(log n)", "log n", "depth"], "followup": "Why does the height of the tree decide its search time?", "note": "BST operations cost O(height); balancing keeps height O(log n)."},
+        {"name": "balance factor", "aliases": ["height difference"], "followup": "What balance factor values are allowed in an AVL tree?", "note": "Balance factor is left height minus right height, kept within minus one to one in AVL."},
+        {"name": "rotations", "aliases": ["rotation", "left rotation", "right rotation", "double rotation"], "followup": "When do you need a double rotation instead of a single one?", "note": "Rotations restructure nodes to restore balance; zig zag cases need a double rotation."},
+        {"name": "skewed tree", "aliases": ["linked list", "degenerate", "sorted inserts", "o(n)"], "followup": "What input makes an unbalanced BST degrade the most?", "note": "Inserting sorted keys into a plain BST creates a skewed tree with O(n) operations."}
+      ]
+    }
+  ]
+}

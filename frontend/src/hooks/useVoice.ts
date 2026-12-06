@@ -1,0 +1,199 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+
+/**
+ * Voice for the live interview.
+ *   speak()  Nova talks with the browser's text to speech, sentence by sentence
+ *   listen() the candidate talks; we show live words and send the answer
+ *            automatically after a short pause (like a real conversation)
+ */
+
+const SILENCE_MS = 2600;
+const PREFERRED_VOICES = ["Samantha", "Google UK English Female", "Microsoft Aria", "Microsoft Jenny", "Karen", "Zira", "Google US English"];
+
+// Minimal typing for the Web Speech API (not in TypeScript's DOM lib)
+interface SpeechRecognitionLike {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  start(): void;
+  stop(): void;
+  abort(): void;
+  onresult: ((e: { resultIndex: number; results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void) | null;
+  onend: (() => void) | null;
+  onerror: ((e: { error: string }) => void) | null;
+}
+
+function getRecognitionClass(): (new () => SpeechRecognitionLike) | null {
+  if (typeof window === "undefined") return null;
+  const w = window as unknown as Record<string, unknown>;
+  return (w.SpeechRecognition || w.webkitSpeechRecognition || null) as (new () => SpeechRecognitionLike) | null;
+}
+
+export function useVoice(onAnswer: (text: string) => void) {
+  const [speaking, setSpeaking] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [interim, setInterim] = useState("");
+  const [muted, setMuted] = useState(false);
+  const [sttSupported, setSttSupported] = useState(true);
+
+  const voiceRef = useRef<SpeechSynthesisVoice | null>(null);
+  const recRef = useRef<SpeechRecognitionLike | null>(null);
+  const finalText = useRef("");
+  const interimRef = useRef("");
+  const silenceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const wantListening = useRef(false);
+  const onAnswerRef = useRef(onAnswer);
+  const mutedRef = useRef(muted);
+  onAnswerRef.current = onAnswer;
+  mutedRef.current = muted;
+
+  // Pick a natural English voice once the browser has loaded its voices
+  useEffect(() => {
+    setSttSupported(!!getRecognitionClass());
+    if (!("speechSynthesis" in window)) return;
+    const pick = () => {
+      const voices = window.speechSynthesis.getVoices().filter((v) => v.lang.startsWith("en"));
+      voiceRef.current = PREFERRED_VOICES.map((n) => voices.find((v) => v.name.includes(n))).find(Boolean) || voices[0] || null;
+    };
+    pick();
+    window.speechSynthesis.onvoiceschanged = pick;
+    return () => {
+      window.speechSynthesis.cancel();
+    };
+  }, []);
+
+  const speak = useCallback((text: string): Promise<void> => {
+    return new Promise((resolve) => {
+      if (!text || mutedRef.current || !("speechSynthesis" in window)) {
+        resolve();
+        return;
+      }
+      const synth = window.speechSynthesis;
+      const sentences = text.match(/[^.!?]+[.!?]*/g) || [text];
+      let finished = false;
+      const done = () => {
+        if (finished) return;
+        finished = true;
+        setSpeaking(false);
+        resolve();
+      };
+      // Safety net: some browsers never fire onend
+      const fallback = setTimeout(done, text.split(" ").length * 480 + 3000);
+
+      setSpeaking(true);
+      sentences.forEach((sentence, i) => {
+        const u = new SpeechSynthesisUtterance(sentence.trim());
+        if (voiceRef.current) u.voice = voiceRef.current;
+        u.lang = "en-US";
+        u.rate = 1.02;
+        u.pitch = 1.05;
+        if (i === sentences.length - 1) {
+          u.onend = () => {
+            clearTimeout(fallback);
+            done();
+          };
+        }
+        u.onerror = () => {
+          clearTimeout(fallback);
+          done();
+        };
+        synth.speak(u);
+      });
+    });
+  }, []);
+
+  const stopSpeaking = useCallback(() => {
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    setSpeaking(false);
+  }, []);
+
+  const deliver = useCallback(() => {
+    const text = `${finalText.current} ${interimRef.current}`.trim();
+    wantListening.current = false;
+    recRef.current?.stop();
+    setListening(false);
+    setInterim("");
+    finalText.current = "";
+    interimRef.current = "";
+    if (text) onAnswerRef.current(text);
+  }, []);
+
+  const listen = useCallback(() => {
+    const Rec = getRecognitionClass();
+    if (!Rec || wantListening.current) return;
+    finalText.current = "";
+    interimRef.current = "";
+    setInterim("");
+    wantListening.current = true;
+
+    const rec = new Rec();
+    rec.lang = "en-US";
+    rec.continuous = true;
+    rec.interimResults = true;
+
+    rec.onresult = (e) => {
+      let live = "";
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const r = e.results[i];
+        if (r.isFinal) finalText.current = `${finalText.current} ${r[0].transcript}`.trim();
+        else live += r[0].transcript;
+      }
+      interimRef.current = live;
+      setInterim(`${finalText.current} ${live}`.trim());
+      if (silenceTimer.current) clearTimeout(silenceTimer.current);
+      silenceTimer.current = setTimeout(deliver, SILENCE_MS);
+    };
+    rec.onerror = (e) => {
+      if (e.error === "not-allowed") {
+        wantListening.current = false;
+        setSttSupported(false);
+        setListening(false);
+      }
+    };
+    // Chrome ends recognition on its own after a while; restart while we still want to listen
+    rec.onend = () => {
+      if (wantListening.current) {
+        try {
+          rec.start();
+        } catch {
+          setListening(false);
+        }
+      }
+    };
+
+    recRef.current = rec;
+    try {
+      rec.start();
+      setListening(true);
+    } catch {
+      wantListening.current = false;
+    }
+  }, [deliver]);
+
+  /** Stop listening. send=true submits what was heard so far. */
+  const stopListening = useCallback(
+    (send = true) => {
+      if (silenceTimer.current) clearTimeout(silenceTimer.current);
+      if (send) {
+        deliver();
+        return;
+      }
+      wantListening.current = false;
+      recRef.current?.abort();
+      setListening(false);
+      setInterim("");
+      finalText.current = "";
+    },
+    [deliver]
+  );
+
+  useEffect(() => () => {
+    wantListening.current = false;
+    recRef.current?.abort();
+    if (silenceTimer.current) clearTimeout(silenceTimer.current);
+  }, []);
+
+  return { speak, stopSpeaking, speaking, listen, stopListening, listening, interim, muted, setMuted, sttSupported };
+}

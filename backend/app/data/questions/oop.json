@@ -1,0 +1,104 @@
+{
+  "topic": "OOP",
+  "questions": [
+    {
+      "difficulty": "Easy",
+      "prompt": "What are the four pillars of object oriented programming? Pick one and explain why it matters.",
+      "reference_answer": "The four pillars are encapsulation, abstraction, inheritance and polymorphism. Encapsulation bundles data with the methods that use it and hides internal state behind access modifiers such as private, so other code cannot break the object's rules and the class can change internally without affecting callers.",
+      "concepts": [
+        {"name": "encapsulation", "aliases": ["data hiding", "bundling data"], "followup": "How does encapsulation actually protect an object's internal state? Can you give a small example?", "note": "Encapsulation bundles data and the methods that work on it inside one class and hides the internal state."},
+        {"name": "abstraction", "aliases": ["hiding complexity", "hide implementation"], "followup": "How is abstraction different from encapsulation in your own words?", "note": "Abstraction exposes only what an object does and hides how it does it, for example through interfaces or abstract classes."},
+        {"name": "inheritance", "aliases": ["parent class", "child class", "extends", "subclass"], "followup": "What problem does inheritance solve, and when can it become a bad idea?", "note": "Inheritance lets a child class reuse and extend the behaviour of a parent class."},
+        {"name": "polymorphism", "aliases": ["many forms", "overriding", "overloading"], "followup": "Can you give a real example of polymorphism you have used in code?", "note": "Polymorphism lets one interface represent many forms, so the same call behaves differently based on the object."}
+      ]
+    },
+    {
+      "difficulty": "Easy",
+      "prompt": "What is the difference between a class and an object?",
+      "reference_answer": "A class is a blueprint or template that defines attributes and methods. An object is an instance of that class created in memory at runtime with its own state. Many objects can be created from one class, each holding different values.",
+      "concepts": [
+        {"name": "blueprint", "aliases": ["template", "design"], "followup": "If a class is a blueprint, what exactly does that blueprint define?", "note": "A class is a blueprint that defines the attributes and methods its objects will have."},
+        {"name": "instance", "aliases": ["instantiate", "new keyword", "created from"], "followup": "What happens when you create an instance of a class?", "note": "An object is an instance of a class created at runtime, usually with a constructor."},
+        {"name": "state", "aliases": ["attributes", "fields", "properties", "values"], "followup": "Two objects of the same class can behave differently. Why is that?", "note": "Each object holds its own state in its fields, so two objects of one class can carry different values."},
+        {"name": "memory", "aliases": ["heap", "allocated"], "followup": "Where does an object live in memory compared to the class definition?", "note": "Objects are allocated in memory (typically the heap) when created; the class itself is only a definition."}
+      ]
+    },
+    {
+      "difficulty": "Easy",
+      "prompt": "What is a constructor, and how is it different from a normal method?",
+      "reference_answer": "A constructor is a special method that runs automatically when an object is created and initializes its state. It has the same name as the class (or __init__ in Python), has no return type, and can be overloaded to offer different ways of creating an object. A normal method must be called explicitly and can return a value.",
+      "concepts": [
+        {"name": "initialize", "aliases": ["initialization", "initial values", "set up the object"], "followup": "What kind of work should a constructor do, and what should it avoid?", "note": "A constructor initializes a new object's fields so it starts in a valid state."},
+        {"name": "called automatically", "aliases": ["automatically", "when object is created", "on creation"], "followup": "When exactly is the constructor invoked during object creation?", "note": "The constructor is invoked automatically when the object is created, you never call it like a normal method."},
+        {"name": "no return type", "aliases": ["does not return", "no return"], "followup": "Why does a constructor not have a return type?", "note": "Constructors have no return type because their job is to set up the object being created."},
+        {"name": "constructor overloading", "aliases": ["overloaded constructor", "multiple constructors", "default constructor"], "followup": "What is constructor overloading and why would you use it?", "note": "Constructor overloading gives several constructors with different parameters, for example a default and a parameterized one."}
+      ]
+    },
+    {
+      "difficulty": "Medium",
+      "prompt": "Explain the difference between compile time polymorphism and runtime polymorphism with an example.",
+      "reference_answer": "Compile time polymorphism is resolved by the compiler, mainly through method overloading where methods share a name but differ in parameters. Runtime polymorphism is resolved while the program runs through method overriding: a parent reference points to a child object and the overridden method of the actual object is called, which is called dynamic dispatch.",
+      "concepts": [
+        {"name": "method overloading", "aliases": ["overloading", "same name different parameters"], "followup": "How does the compiler decide which overloaded method to call?", "note": "Overloading means same method name with different parameter lists, resolved at compile time."},
+        {"name": "method overriding", "aliases": ["overriding", "override"], "followup": "What rules must a child method follow to correctly override a parent method?", "note": "Overriding means a subclass gives its own implementation of a parent method with the same signature."},
+        {"name": "static binding", "aliases": ["early binding", "compile time"], "followup": "What does static or early binding mean here?", "note": "Static binding means the method call is linked by the compiler before the program runs."},
+        {"name": "dynamic dispatch", "aliases": ["late binding", "dynamic binding", "runtime", "virtual"], "followup": "If a parent reference holds a child object, which method runs and why?", "note": "Dynamic dispatch picks the overridden method based on the actual object type at runtime."}
+      ]
+    },
+    {
+      "difficulty": "Medium",
+      "prompt": "What is the difference between an abstract class and an interface? When would you choose each?",
+      "reference_answer": "An abstract class can hold state, constructors and both abstract and concrete methods, and a class can extend only one. An interface defines a contract of methods a class must implement, holds no instance state, and a class can implement many interfaces. Use an abstract class when related classes share code and state; use an interface to define a capability that unrelated classes can provide.",
+      "concepts": [
+        {"name": "concrete methods", "aliases": ["implemented methods", "shared code", "method body"], "followup": "Why is it useful that an abstract class can contain implemented methods?", "note": "An abstract class can mix abstract methods with concrete, already implemented ones to share code."},
+        {"name": "contract", "aliases": ["must implement", "capability", "agreement"], "followup": "What do we mean when we say an interface is a contract?", "note": "An interface is a contract: any class that implements it promises to provide those methods."},
+        {"name": "multiple inheritance", "aliases": ["implement many", "multiple interfaces", "extend only one"], "followup": "Why can a class implement many interfaces but extend only one class in Java?", "note": "A class may implement multiple interfaces but extend only one class, which avoids the diamond problem."},
+        {"name": "state", "aliases": ["fields", "instance variables", "constructor"], "followup": "Can an interface keep instance state? What does that mean for design?", "note": "Abstract classes can keep fields and constructors; interfaces cannot hold instance state."}
+      ]
+    },
+    {
+      "difficulty": "Medium",
+      "prompt": "What are access modifiers, and how do public, private and protected differ?",
+      "reference_answer": "Access modifiers control which code can see a class member. Public members are visible everywhere. Private members are visible only inside the same class, which supports encapsulation. Protected members are visible inside the class and its subclasses (and in Java, the same package). Choosing the narrowest access keeps the internal design free to change.",
+      "concepts": [
+        {"name": "public", "aliases": ["accessible everywhere", "visible to all"], "followup": "What is the risk of making too many members public?", "note": "Public members can be accessed from any other code."},
+        {"name": "private", "aliases": ["only inside the class", "same class"], "followup": "If a field is private, how should outside code read or change it?", "note": "Private members are only visible inside their own class, usually accessed through getters and setters."},
+        {"name": "protected", "aliases": ["subclasses", "child classes"], "followup": "When would protected be a better choice than private?", "note": "Protected members are visible to the class and its subclasses."},
+        {"name": "encapsulation", "aliases": ["data hiding", "hide internal"], "followup": "How do access modifiers help enforce encapsulation?", "note": "Access modifiers are the tool that enforces encapsulation by hiding internal details."}
+      ]
+    },
+    {
+      "difficulty": "Hard",
+      "prompt": "When should you prefer composition over inheritance, and how does this relate to the Liskov substitution principle?",
+      "reference_answer": "Prefer composition when the relationship is has a rather than is a, or when behaviour must change at runtime. Composition builds objects from smaller parts and keeps coupling loose, while deep inheritance creates rigid hierarchies. Inheritance is only safe when a subclass can fully replace its parent without breaking expected behaviour, which is the Liskov substitution principle.",
+      "concepts": [
+        {"name": "has a relationship", "aliases": ["has-a", "has a", "contains"], "followup": "Can you give an example where has a is clearly better than is a?", "note": "Composition models a has a relationship, for example a Car has an Engine."},
+        {"name": "loose coupling", "aliases": ["tight coupling", "coupling", "flexible"], "followup": "Why does inheritance tend to create tighter coupling than composition?", "note": "Composition keeps classes loosely coupled, while inheritance ties a child to the parent's internals."},
+        {"name": "liskov substitution principle", "aliases": ["liskov", "lsp", "substitute", "replace the parent"], "followup": "Can you describe a subclass that would break the Liskov substitution principle?", "note": "Liskov says a subclass must be usable anywhere its parent is expected without breaking behaviour; Square extending Rectangle is the classic violation."},
+        {"name": "runtime behaviour", "aliases": ["change at runtime", "swap behaviour", "strategy"], "followup": "How does composition let you change behaviour at runtime?", "note": "With composition you can swap a component object at runtime, as in the strategy pattern."}
+      ]
+    },
+    {
+      "difficulty": "Hard",
+      "prompt": "Explain the SOLID principles briefly. Which one do you find most useful in practice?",
+      "reference_answer": "SOLID stands for single responsibility, open closed, Liskov substitution, interface segregation and dependency inversion. Single responsibility means a class has one reason to change. Open closed means open for extension but closed for modification. Liskov means subclasses must be substitutable. Interface segregation means many small focused interfaces. Dependency inversion means high level modules depend on abstractions, not concrete classes.",
+      "concepts": [
+        {"name": "single responsibility", "aliases": ["one reason to change", "one responsibility"], "followup": "How do you know when a class has more than one responsibility?", "note": "Single responsibility: a class should have only one reason to change."},
+        {"name": "open closed", "aliases": ["open for extension", "closed for modification"], "followup": "How can you add new behaviour without modifying existing code?", "note": "Open closed: extend behaviour through new code such as subclasses or strategies instead of editing tested code."},
+        {"name": "interface segregation", "aliases": ["small interfaces", "focused interfaces"], "followup": "What goes wrong when an interface becomes too large?", "note": "Interface segregation: clients should not depend on methods they do not use, so prefer small interfaces."},
+        {"name": "dependency inversion", "aliases": ["depend on abstractions", "dependency injection"], "followup": "How does dependency inversion make code easier to test?", "note": "Dependency inversion: high level modules depend on abstractions, which allows injecting mocks in tests."}
+      ]
+    },
+    {
+      "difficulty": "Hard",
+      "prompt": "What is the diamond problem in multiple inheritance, and how do languages like Java, C++ and Python handle it?",
+      "reference_answer": "The diamond problem happens when a class inherits from two classes that both inherit from the same base, so it is ambiguous which version of a shared method to use. Java avoids it by allowing only single class inheritance and forcing a class to override conflicting default interface methods. C++ solves it with virtual inheritance so only one copy of the base exists. Python uses the method resolution order based on C3 linearization.",
+      "concepts": [
+        {"name": "ambiguity", "aliases": ["ambiguous", "which method", "conflict"], "followup": "Why exactly is the method call ambiguous in a diamond hierarchy?", "note": "In a diamond, two parents provide the same inherited method, so the call becomes ambiguous."},
+        {"name": "virtual inheritance", "aliases": ["virtual base class"], "followup": "What does virtual inheritance change about how the base class is stored in C++?", "note": "C++ virtual inheritance keeps only one shared copy of the common base class."},
+        {"name": "method resolution order", "aliases": ["mro", "c3 linearization"], "followup": "How does Python decide which parent's method runs first?", "note": "Python follows the method resolution order computed with C3 linearization."},
+        {"name": "single inheritance", "aliases": ["only one class", "default methods", "interfaces"], "followup": "How does Java's design with interfaces avoid the diamond problem?", "note": "Java allows extending one class only; conflicting default interface methods must be overridden explicitly."}
+      ]
+    }
+  ]
+}

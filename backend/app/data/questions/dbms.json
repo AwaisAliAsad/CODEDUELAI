@@ -1,0 +1,104 @@
+{
+  "topic": "DBMS",
+  "questions": [
+    {
+      "difficulty": "Easy",
+      "prompt": "What is the difference between a primary key and a foreign key?",
+      "reference_answer": "A primary key uniquely identifies each row in a table and cannot be null or duplicated. A foreign key is a column in one table that refers to the primary key of another table, creating a relationship and enforcing referential integrity so a child row cannot point to a parent that does not exist.",
+      "concepts": [
+        {"name": "uniquely identifies", "aliases": ["unique", "identify each row"], "followup": "Can a table have more than one candidate for a primary key? How do you choose?", "note": "A primary key uniquely identifies each row."},
+        {"name": "not null", "aliases": ["cannot be null", "no nulls"], "followup": "Why must a primary key never be null?", "note": "Primary key values can never be null or duplicated."},
+        {"name": "references another table", "aliases": ["refers to", "relationship", "links tables", "points to"], "followup": "Can a foreign key point to the same table? Where would that be useful?", "note": "A foreign key references the primary key of another (or the same) table."},
+        {"name": "referential integrity", "aliases": ["integrity", "on delete cascade", "cascade"], "followup": "What should happen to child rows when a parent row is deleted?", "note": "Referential integrity stops rows from pointing to missing parents; rules like ON DELETE CASCADE decide what happens on delete."}
+      ]
+    },
+    {
+      "difficulty": "Easy",
+      "prompt": "Explain the different types of SQL joins.",
+      "reference_answer": "An inner join returns only rows that match in both tables. A left join returns all rows from the left table plus matches from the right, with nulls where no match exists. A right join is the mirror of that. A full outer join returns all rows from both sides. A cross join returns the cartesian product of the two tables.",
+      "concepts": [
+        {"name": "inner join", "aliases": ["matching rows", "only matches"], "followup": "What happens to rows with no match in an inner join?", "note": "An inner join keeps only rows with a match in both tables."},
+        {"name": "left join", "aliases": ["left outer join", "all rows from the left"], "followup": "How would you use a left join to find customers with no orders?", "note": "A left join keeps every left row and fills missing right columns with null."},
+        {"name": "full outer join", "aliases": ["full join", "outer join", "both tables"], "followup": "When would you actually need a full outer join?", "note": "A full outer join keeps all rows from both tables."},
+        {"name": "cross join", "aliases": ["cartesian product", "cartesian"], "followup": "How many rows does a cross join of 10 and 20 rows give?", "note": "A cross join returns every combination of rows: the cartesian product."}
+      ]
+    },
+    {
+      "difficulty": "Easy",
+      "prompt": "What is the difference between DELETE, TRUNCATE and DROP?",
+      "reference_answer": "DELETE removes selected rows using a WHERE clause, is logged row by row and can be rolled back. TRUNCATE removes all rows quickly by deallocating pages, keeps the table structure and cannot filter rows. DROP removes the entire table including its structure, indexes and data.",
+      "concepts": [
+        {"name": "where clause", "aliases": ["specific rows", "condition", "selected rows"], "followup": "What happens if you run DELETE without a WHERE clause?", "note": "DELETE can target specific rows with a WHERE clause."},
+        {"name": "rollback", "aliases": ["roll back", "logged", "transaction"], "followup": "Why is DELETE slower than TRUNCATE on a big table?", "note": "DELETE logs each row and can be rolled back inside a transaction."},
+        {"name": "all rows", "aliases": ["removes all", "empties the table", "keeps structure"], "followup": "Does TRUNCATE keep the table structure and indexes?", "note": "TRUNCATE quickly removes all rows while keeping the table definition."},
+        {"name": "removes the table", "aliases": ["structure", "schema", "entire table"], "followup": "After DROP, what would you need to do to use the table again?", "note": "DROP deletes the table structure itself along with its data and indexes."}
+      ]
+    },
+    {
+      "difficulty": "Medium",
+      "prompt": "Explain the ACID properties of database transactions.",
+      "reference_answer": "Atomicity means a transaction is all or nothing. Consistency means a transaction moves the database from one valid state to another, respecting constraints. Isolation means concurrent transactions do not interfere and appear to run one after another. Durability means once committed, changes survive crashes, usually through write ahead logs.",
+      "concepts": [
+        {"name": "atomicity", "aliases": ["all or nothing", "atomic"], "followup": "How does a database undo a half finished transaction after a crash?", "note": "Atomicity: the whole transaction happens or none of it does."},
+        {"name": "consistency", "aliases": ["valid state", "constraints"], "followup": "What kinds of rules keep the database consistent?", "note": "Consistency: every transaction leaves the data in a valid state that obeys all constraints."},
+        {"name": "isolation", "aliases": ["concurrent", "isolation level", "interfere"], "followup": "What problems can happen with weak isolation levels?", "note": "Isolation: concurrent transactions behave as if they ran one by one, controlled by isolation levels."},
+        {"name": "durability", "aliases": ["survive crashes", "committed", "write ahead log", "permanent"], "followup": "How does a write ahead log provide durability?", "note": "Durability: committed changes survive crashes, typically via a write ahead log."}
+      ]
+    },
+    {
+      "difficulty": "Medium",
+      "prompt": "What is normalization? Explain 1NF, 2NF and 3NF.",
+      "reference_answer": "Normalization organizes tables to reduce redundancy and update anomalies. First normal form requires atomic values with no repeating groups. Second normal form requires 1NF and no partial dependency of non key columns on part of a composite key. Third normal form requires 2NF and no transitive dependency, meaning non key columns depend only on the key.",
+      "concepts": [
+        {"name": "redundancy", "aliases": ["duplicate data", "anomalies", "update anomaly"], "followup": "Can you describe an update anomaly caused by redundancy?", "note": "Normalization reduces redundant data and the insert, update and delete anomalies it causes."},
+        {"name": "atomic values", "aliases": ["1nf", "repeating groups", "single value"], "followup": "Is storing a comma separated list in a column a 1NF violation? Why?", "note": "1NF: every column holds atomic values with no repeating groups."},
+        {"name": "partial dependency", "aliases": ["2nf", "composite key", "part of the key"], "followup": "Why does partial dependency only apply to composite keys?", "note": "2NF removes partial dependency, where a column depends on only part of a composite key."},
+        {"name": "transitive dependency", "aliases": ["3nf", "depends on another non key"], "followup": "Give an example of a transitive dependency and how to fix it.", "note": "3NF removes transitive dependency, where a non key column depends on another non key column."}
+      ]
+    },
+    {
+      "difficulty": "Medium",
+      "prompt": "What is an index in a database, and what are its trade offs?",
+      "reference_answer": "An index is a separate data structure, usually a B tree, that lets the database find rows without scanning the whole table, turning lookups from O(n) into O(log n). Indexes speed up reads, filters, joins and sorting, but they take extra storage and slow down inserts, updates and deletes because the index must also be updated.",
+      "concepts": [
+        {"name": "B tree", "aliases": ["b-tree", "b+ tree", "balanced tree"], "followup": "Why are B trees preferred over binary trees for disk based indexes?", "note": "Most indexes are B or B+ trees, which keep data sorted with few disk reads."},
+        {"name": "full table scan", "aliases": ["scan", "without scanning", "faster lookup", "faster reads"], "followup": "When might the database ignore an index and scan anyway?", "note": "An index avoids a full table scan for selective queries."},
+        {"name": "slower writes", "aliases": ["insert", "update cost", "write overhead"], "followup": "Why do many indexes slow down inserts?", "note": "Each write must also update every index on the table."},
+        {"name": "storage", "aliases": ["extra space", "memory"], "followup": "How would you decide which columns deserve an index?", "note": "Indexes take extra storage, so index columns used often in WHERE, JOIN and ORDER BY."}
+      ]
+    },
+    {
+      "difficulty": "Hard",
+      "prompt": "Explain the transaction isolation levels and the anomalies each one prevents.",
+      "reference_answer": "Read uncommitted allows dirty reads. Read committed prevents dirty reads but allows non repeatable reads. Repeatable read prevents non repeatable reads but may allow phantom reads. Serializable prevents all three by making transactions behave as if run one after another, at the cost of concurrency. Databases use locks or multiversion concurrency control to implement them.",
+      "concepts": [
+        {"name": "dirty read", "aliases": ["uncommitted data", "read uncommitted"], "followup": "Give an example of a dirty read causing a real bug.", "note": "A dirty read sees data another transaction has not committed yet."},
+        {"name": "non repeatable read", "aliases": ["non-repeatable", "read committed", "value changes"], "followup": "How is a non repeatable read different from a phantom read?", "note": "A non repeatable read gets a different value when reading the same row twice."},
+        {"name": "phantom read", "aliases": ["phantom", "new rows appear", "repeatable read"], "followup": "Why are phantoms harder to prevent than non repeatable reads?", "note": "A phantom read sees new rows appear in a repeated range query."},
+        {"name": "serializable", "aliases": ["mvcc", "locking", "locks"], "followup": "Why not use serializable everywhere?", "note": "Serializable is the strictest level; it is safest but reduces concurrency."}
+      ]
+    },
+    {
+      "difficulty": "Hard",
+      "prompt": "What is a deadlock in a database, and how do databases detect or prevent it?",
+      "reference_answer": "A deadlock happens when two or more transactions each hold a lock the other needs, so none can continue. Databases detect deadlocks with a wait for graph and break them by rolling back a victim transaction. Prevention includes acquiring locks in a consistent order, keeping transactions short, using lock timeouts, or schemes like wait die and wound wait.",
+      "concepts": [
+        {"name": "circular wait", "aliases": ["each holds a lock", "waiting for each other", "hold and wait"], "followup": "Can you walk me through a two transaction deadlock step by step?", "note": "Deadlock is a circular wait: each transaction holds a lock the other needs."},
+        {"name": "wait for graph", "aliases": ["wait-for graph", "cycle detection", "detect"], "followup": "How does a wait for graph reveal a deadlock?", "note": "A cycle in the wait for graph means a deadlock exists."},
+        {"name": "victim rollback", "aliases": ["rollback", "abort", "victim"], "followup": "How should the application react when its transaction is chosen as a deadlock victim?", "note": "The database aborts one victim transaction to break the cycle; the app should retry."},
+        {"name": "lock ordering", "aliases": ["consistent order", "timeout", "wait die", "wound wait"], "followup": "How does acquiring locks in a fixed order prevent deadlocks?", "note": "Locking resources in a consistent order and using timeouts prevents most deadlocks."}
+      ]
+    },
+    {
+      "difficulty": "Hard",
+      "prompt": "Compare SQL and NoSQL databases. When would you choose a NoSQL database?",
+      "reference_answer": "SQL databases store data in tables with a fixed schema, support joins and strong ACID transactions, and usually scale vertically. NoSQL databases include document, key value, column family and graph stores; they use flexible schemas, scale horizontally through sharding, and often trade strict consistency for availability under the CAP theorem. Choose NoSQL for huge scale, rapidly changing schemas or specific data models like graphs.",
+      "concepts": [
+        {"name": "schema", "aliases": ["fixed schema", "flexible schema", "schemaless"], "followup": "What are the risks of a flexible schema?", "note": "SQL enforces a fixed schema; NoSQL usually allows flexible documents."},
+        {"name": "horizontal scaling", "aliases": ["sharding", "scale out", "horizontally"], "followup": "Why is horizontal scaling easier in many NoSQL systems?", "note": "NoSQL systems are built to shard data across many machines."},
+        {"name": "CAP theorem", "aliases": ["cap", "eventual consistency", "availability"], "followup": "Explain the CAP theorem in one or two sentences.", "note": "Under a network partition a system must choose consistency or availability (CAP)."},
+        {"name": "data models", "aliases": ["document", "key value", "graph", "column"], "followup": "Which NoSQL type would you use for a social network's friend graph?", "note": "NoSQL types: document, key value, column family and graph stores."}
+      ]
+    }
+  ]
+}

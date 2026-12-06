@@ -1,0 +1,104 @@
+{
+  "topic": "OS",
+  "questions": [
+    {
+      "difficulty": "Easy",
+      "prompt": "What is the difference between a process and a thread?",
+      "reference_answer": "A process is a program in execution with its own separate memory space and resources. A thread is a smaller unit of execution inside a process; threads of the same process share memory and resources but each has its own stack and registers. Creating and switching threads is cheaper than processes, but shared memory needs synchronization.",
+      "concepts": [
+        {"name": "own memory space", "aliases": ["separate memory", "address space", "isolated"], "followup": "Why is it safer that each process has its own address space?", "note": "Each process has its own isolated address space."},
+        {"name": "shared memory", "aliases": ["share memory", "share resources", "same memory"], "followup": "What can go wrong when threads share memory?", "note": "Threads of one process share code, heap and open files."},
+        {"name": "own stack", "aliases": ["stack", "registers", "program counter"], "followup": "What does each thread need to keep for itself?", "note": "Each thread keeps its own stack, registers and program counter."},
+        {"name": "context switch", "aliases": ["lightweight", "cheaper", "overhead"], "followup": "Why is switching between threads cheaper than between processes?", "note": "Thread switches are cheaper because the address space does not change."}
+      ]
+    },
+    {
+      "difficulty": "Easy",
+      "prompt": "What is virtual memory, and why do operating systems use it?",
+      "reference_answer": "Virtual memory gives every process the illusion of a large private address space. The operating system maps virtual pages to physical frames using page tables, and keeps rarely used pages on disk, loading them on a page fault. This allows programs bigger than RAM, isolates processes from each other and makes memory management simpler.",
+      "concepts": [
+        {"name": "illusion of large memory", "aliases": ["larger than ram", "bigger than physical", "illusion"], "followup": "How can a program use more memory than the machine physically has?", "note": "Virtual memory lets processes use more memory than physical RAM by keeping some pages on disk."},
+        {"name": "page table", "aliases": ["mapping", "paging", "pages and frames"], "followup": "What information does a page table entry hold?", "note": "Page tables map virtual pages to physical frames."},
+        {"name": "page fault", "aliases": ["swap", "disk", "swapping"], "followup": "Walk me through what happens on a page fault.", "note": "A page fault loads a missing page from disk into a free frame."},
+        {"name": "isolation", "aliases": ["protection", "separate address space"], "followup": "How does virtual memory stop one process reading another's memory?", "note": "Separate page tables isolate processes from each other."}
+      ]
+    },
+    {
+      "difficulty": "Easy",
+      "prompt": "What is the role of an operating system kernel, and what is a system call?",
+      "reference_answer": "The kernel is the core of the operating system that manages CPU scheduling, memory, devices and files, and runs in privileged kernel mode. User programs run in user mode and cannot touch hardware directly. A system call is the controlled entry point a program uses to ask the kernel for a service, such as read, write or fork, which switches the CPU from user mode to kernel mode.",
+      "concepts": [
+        {"name": "resource management", "aliases": ["manages", "cpu scheduling", "memory management", "devices"], "followup": "Which resources does the kernel manage on behalf of programs?", "note": "The kernel manages CPU, memory, devices and files."},
+        {"name": "kernel mode", "aliases": ["privileged", "user mode", "dual mode"], "followup": "Why do CPUs separate user mode and kernel mode?", "note": "Programs run in user mode; only the kernel runs in privileged kernel mode."},
+        {"name": "system call", "aliases": ["syscall", "read", "write", "fork"], "followup": "Can you name a few common system calls and what they do?", "note": "System calls such as read, write and fork are how programs request kernel services."},
+        {"name": "trap", "aliases": ["interrupt", "switch to kernel", "mode switch"], "followup": "What mechanism moves the CPU into kernel mode during a system call?", "note": "A system call triggers a trap that switches the CPU into kernel mode."}
+      ]
+    },
+    {
+      "difficulty": "Medium",
+      "prompt": "What is a deadlock? Explain the four necessary conditions.",
+      "reference_answer": "A deadlock is a state where a set of processes are blocked forever because each holds a resource and waits for another held by someone else in the set. The four Coffman conditions are mutual exclusion, hold and wait, no preemption and circular wait. Breaking any one of them prevents deadlock; the banker's algorithm can avoid unsafe states.",
+      "concepts": [
+        {"name": "mutual exclusion", "aliases": ["one at a time", "non shareable"], "followup": "Why is mutual exclusion hard to remove in practice?", "note": "Mutual exclusion: a resource can be held by only one process at a time."},
+        {"name": "hold and wait", "aliases": ["holding", "waiting for another"], "followup": "How could you design a system that breaks hold and wait?", "note": "Hold and wait: a process holds resources while waiting for more."},
+        {"name": "no preemption", "aliases": ["cannot be taken", "preempt"], "followup": "What would it mean to preempt a resource like a printer?", "note": "No preemption: resources cannot be forcibly taken from a process."},
+        {"name": "circular wait", "aliases": ["cycle", "circular"], "followup": "How does ordering resources break circular wait?", "note": "Circular wait: a cycle of processes each waiting for the next."}
+      ]
+    },
+    {
+      "difficulty": "Medium",
+      "prompt": "Compare CPU scheduling algorithms such as FCFS, SJF and round robin.",
+      "reference_answer": "First come first served runs processes in arrival order; it is simple but short jobs can wait behind long ones, the convoy effect. Shortest job first picks the shortest burst, minimizing average waiting time, but can starve long jobs and needs burst estimates. Round robin gives each process a fixed time quantum in turn, which is fair and responsive; too small a quantum adds context switch overhead.",
+      "concepts": [
+        {"name": "convoy effect", "aliases": ["fcfs", "first come first served", "arrival order"], "followup": "Explain the convoy effect with a small example.", "note": "FCFS can cause the convoy effect where short jobs wait behind a long one."},
+        {"name": "shortest job first", "aliases": ["sjf", "shortest burst", "average waiting time"], "followup": "Why is SJF hard to implement exactly?", "note": "SJF minimizes average waiting time but needs to predict burst lengths."},
+        {"name": "starvation", "aliases": ["starve", "aging"], "followup": "How does aging solve starvation?", "note": "SJF and priority scheduling can starve long jobs; aging fixes this."},
+        {"name": "time quantum", "aliases": ["round robin", "time slice", "quantum"], "followup": "How do you choose a good time quantum for round robin?", "note": "Round robin gives each process a time quantum; too small means overhead, too big means FCFS."}
+      ]
+    },
+    {
+      "difficulty": "Medium",
+      "prompt": "What is the difference between a mutex and a semaphore?",
+      "reference_answer": "A mutex is a lock that allows only one thread into a critical section at a time and has ownership, so only the thread that locked it can unlock it. A semaphore is an integer counter with wait and signal operations; a counting semaphore lets up to N threads access a pool of resources, and a binary semaphore behaves like a lock without ownership. Semaphores are also used for signalling between threads.",
+      "concepts": [
+        {"name": "critical section", "aliases": ["shared resource", "race condition"], "followup": "What is a race condition, and how does a critical section prevent it?", "note": "A critical section is code that touches shared data and must not run concurrently."},
+        {"name": "ownership", "aliases": ["only the owner", "same thread unlocks", "lock and unlock"], "followup": "Why does it matter that a mutex has an owner?", "note": "A mutex has ownership: only the locking thread may unlock it."},
+        {"name": "counter", "aliases": ["counting semaphore", "n threads", "count"], "followup": "Give an example where a counting semaphore is the right tool.", "note": "A counting semaphore allows up to N threads, for example a pool of database connections."},
+        {"name": "wait and signal", "aliases": ["p and v", "wait", "signal"], "followup": "What do wait and signal do to the semaphore value?", "note": "Wait decrements and may block; signal increments and may wake a waiting thread."}
+      ]
+    },
+    {
+      "difficulty": "Hard",
+      "prompt": "Explain page replacement algorithms such as FIFO, LRU and optimal. What is Belady's anomaly?",
+      "reference_answer": "When memory is full and a page fault occurs, the OS must evict a page. FIFO evicts the oldest loaded page. LRU evicts the page unused for the longest time and approximates optimal well. The optimal algorithm evicts the page that will not be used for the longest time in the future, which is ideal but impossible in practice. Belady's anomaly is when FIFO gets more page faults with more frames.",
+      "concepts": [
+        {"name": "FIFO", "aliases": ["oldest page", "first in first out"], "followup": "Why can FIFO evict a page that is still heavily used?", "note": "FIFO evicts the page loaded earliest, regardless of use."},
+        {"name": "LRU", "aliases": ["least recently used"], "followup": "How would you implement LRU efficiently?", "note": "LRU evicts the least recently used page, often approximated with a clock algorithm."},
+        {"name": "optimal", "aliases": ["future", "longest time in the future", "opt"], "followup": "If optimal is impossible, why do we study it?", "note": "Optimal evicts the page used furthest in the future; it is a benchmark only."},
+        {"name": "Belady's anomaly", "aliases": ["belady", "more frames more faults"], "followup": "Why does LRU not suffer from Belady's anomaly?", "note": "Belady's anomaly: more frames can cause more faults under FIFO; stack algorithms like LRU avoid it."}
+      ]
+    },
+    {
+      "difficulty": "Hard",
+      "prompt": "What is thrashing, and how can an operating system detect and reduce it?",
+      "reference_answer": "Thrashing happens when processes do not have enough frames for their working set, so the system spends most of its time swapping pages instead of executing, and CPU utilization collapses. The OS can track each process's working set and allocate enough frames, monitor the page fault frequency, and reduce the degree of multiprogramming by suspending processes.",
+      "concepts": [
+        {"name": "excessive paging", "aliases": ["swapping constantly", "page faults", "more time paging"], "followup": "What does the CPU utilization graph look like when thrashing starts?", "note": "Thrashing is excessive paging where the system swaps more than it computes."},
+        {"name": "working set", "aliases": ["locality", "set of pages"], "followup": "What is the working set model?", "note": "The working set is the pages a process actively uses in a recent window."},
+        {"name": "page fault frequency", "aliases": ["fault rate", "pff"], "followup": "How can page fault frequency guide frame allocation?", "note": "Page fault frequency control adds frames when faults are high and removes them when low."},
+        {"name": "degree of multiprogramming", "aliases": ["suspend processes", "fewer processes", "multiprogramming"], "followup": "Why can adding more processes make throughput worse?", "note": "Reducing the number of active processes frees frames and stops thrashing."}
+      ]
+    },
+    {
+      "difficulty": "Hard",
+      "prompt": "Explain the producer consumer problem and how to solve it safely.",
+      "reference_answer": "Producers add items to a shared bounded buffer and consumers remove them. Problems arise when producers write to a full buffer, consumers read from an empty one, or both modify the buffer at once. A classic solution uses a mutex for the buffer and two counting semaphores, empty and full; producers wait on empty and signal full, consumers wait on full and signal empty. Condition variables are an alternative.",
+      "concepts": [
+        {"name": "bounded buffer", "aliases": ["shared buffer", "buffer", "full or empty"], "followup": "What should a producer do when the buffer is full?", "note": "Producers and consumers share a bounded buffer that can be full or empty."},
+        {"name": "mutual exclusion", "aliases": ["mutex", "lock"], "followup": "Why do we still need a mutex if we already have semaphores?", "note": "A mutex protects the buffer so only one thread modifies it at a time."},
+        {"name": "semaphores", "aliases": ["empty and full", "counting semaphore", "wait and signal"], "followup": "What are the starting values of the empty and full semaphores?", "note": "Semaphore empty starts at buffer size, full starts at zero."},
+        {"name": "condition variables", "aliases": ["condition variable", "notify", "wait queue"], "followup": "How would you solve it with condition variables instead?", "note": "Condition variables let threads sleep until the buffer state changes."}
+      ]
+    }
+  ]
+}

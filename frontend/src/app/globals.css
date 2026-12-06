@@ -1,0 +1,74 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ---------- Base ---------- */
+@layer base {
+  html { color-scheme: dark; scroll-behavior: smooth; }
+  body { @apply bg-canvas text-white font-sans antialiased; }
+  h1, h2, h3, h4, h5, h6 { text-wrap: balance; }
+  p, li { text-wrap: pretty; }
+  ::selection { background: rgba(184, 243, 107, 0.3); }
+  :focus-visible { @apply outline-none ring-2 ring-accent ring-offset-2 ring-offset-canvas; }
+}
+
+/* ---------- Named text styles (landing-page-design skill, B1) ---------- */
+@layer components {
+  .heading-1 { @apply text-4xl font-semibold tracking-tight sm:text-6xl; }
+  .heading-2 { @apply text-4xl font-semibold tracking-tight sm:text-5xl; }
+  .heading-3 { @apply text-3xl font-semibold tracking-tight sm:text-4xl; }
+  .heading-4 { @apply text-3xl font-semibold tracking-tight; }
+  .heading-5 { @apply text-2xl font-semibold; }
+  .heading-6 { @apply text-xl font-semibold; }
+  .title-1 { @apply text-xl font-medium; }
+  .title-2 { @apply text-lg font-medium; }
+  .title-3 { @apply text-base font-medium; }
+  .title-4 { @apply text-sm font-medium; }
+  .title-5 { @apply text-xs font-medium; }
+  .body-1 { @apply text-base font-semibold; }
+  .body-2 { @apply text-base font-medium; }
+  .body-3 { @apply text-base font-normal; }
+  .body-4 { @apply text-sm font-semibold; }
+  .body-5 { @apply text-sm font-medium; }
+  .body-6 { @apply text-sm font-normal; }
+  .button-lg { @apply text-lg font-semibold; }
+  .button-md { @apply text-base font-semibold; }
+  .button-sm { @apply text-sm font-semibold; }
+  .button-xsm { @apply text-xs font-semibold; }
+  .caption-1 { @apply text-sm font-medium; }
+  .caption-2 { @apply text-sm font-normal; }
+  .caption-3 { @apply text-xs font-semibold; }
+  .caption-4 { @apply text-xs font-medium; }
+  .caption-5 { @apply text-xs font-normal; }
+
+  /* Gradient is allowed only on hero heading text (skill B5) */
+  .hero-gradient-text {
+    background: linear-gradient(90deg, #ffffff, #9b9b9b);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .card { @apply rounded-2xl border border-line bg-surface-1; }
+  .chip { @apply inline-flex items-center gap-1 rounded-full border border-line bg-surface-2 px-2 py-0.5 caption-4 text-muted; }
+}
+
+/* ---------- Nova avatar and live UI animations ---------- */
+@keyframes blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(0.1); } }
+@keyframes talk { 0%, 100% { transform: scaleY(0.25); } 30% { transform: scaleY(1); } 60% { transform: scaleY(0.5); } 80% { transform: scaleY(0.9); } }
+@keyframes bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
+@keyframes ring { 0% { transform: scale(0.96); opacity: 0.7; } 100% { transform: scale(1.12); opacity: 0; } }
+@keyframes dot { 0%, 80%, 100% { opacity: 0.25; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
+@keyframes pulse-soft { 0%, 100% { opacity: 0.5; } 50% { opacity: 1; } }
+
+.nova-eye { transform-box: fill-box; transform-origin: center; animation: blink 4.2s infinite; }
+.nova-mouth-talk { transform-box: fill-box; transform-origin: center; animation: talk 0.32s infinite cubic-bezier(0.22, 1, 0.36, 1); }
+.nova-head { animation: bob 4s infinite cubic-bezier(0.22, 1, 0.36, 1); }
+.nova-ring { animation: ring 1.6s infinite cubic-bezier(0.22, 1, 0.36, 1); }
+.typing-dot { animation: dot 1.2s infinite cubic-bezier(0.22, 1, 0.36, 1); }
+.skeleton { @apply rounded-lg bg-surface-3; animation: pulse-soft 1.6s infinite cubic-bezier(0.22, 1, 0.36, 1); }
+
+@media (prefers-reduced-motion: reduce) {
+  .nova-eye, .nova-head, .nova-ring, .typing-dot, .skeleton { animation: none; }
+  .nova-mouth-talk { animation: none; transform: scaleY(0.6); }
+  html { scroll-behavior: auto; }
+}

@@ -1,0 +1,121 @@
+"""
+Answer evaluator. Turns one student answer into three 0 to 100 signals:
+
+  concept_score        share of the question's key concepts the answer covers
+  similarity_score     how close the answer is to the reference answer (RAG)
+  communication_score  how clearly the answer is explained
+
+These three feed the "Answer quality" half of the rubric (see rubric.py).
+"""
+
+import re
+from typing import Dict, List
+
+from app.models.question import Question
+from app.services import rag
+
+# Calibrated on sample answers: off topic answers score below 0.30 raw cosine,
+# a correct answer in the student's own words lands around 0.75 to 0.90.
+# We stretch that useful range onto 0 to 100.
+SIMILARITY_FLOOR = 0.30
+SIMILARITY_CEILING = 0.85
+
+# A concept counts as covered "by meaning" when one answer sentence (5+ words)
+# is at least this close to the concept's knowledge note.
+CONCEPT_MATCH_THRESHOLD = 0.55
+
+REASONING_WORDS = [
+    "because", "therefore", "so that", "which means", "for example", "for instance",
+    "such as", "e.g", "whereas", "however", "while", "first", "then", "finally", "in contrast",
+]
+FILLER_WORDS = ["um", "uh", "umm", "hmm", "like", "you know", "basically", "actually", "kind of", "sort of"]
+
+
+def _normalise(text: str) -> str:
+    return re.sub(r"[^a-z0-9+/ ]", " ", text.lower().replace("-", " "))
+
+
+def _sentences(text: str, min_words: int = 3) -> List[str]:
+    return [s.strip() for s in re.split(r"[.!?;\n]+", text) if len(s.strip().split()) >= min_words]
+
+
+def concept_coverage(question: Question, answer: str) -> Dict:
+    """Check each key concept two ways: by keyword/alias, then by meaning."""
+    text = f" {_normalise(answer)} "
+    covered, missing = [], []
+    for concept in question.concepts:
+        phrases = [concept["name"], *concept.get("aliases", [])]
+        if any(f" {_normalise(p).strip()} " in text for p in phrases):
+            covered.append(concept["name"])
+        else:
+            missing.append(concept)
+
+    # Semantic pass: catches answers that explain an idea in their own words.
+    sentences = _sentences(answer, min_words=5)
+    if missing and sentences:
+        sentence_vecs = rag.embed(sentences)
+        concept_vecs = rag.embed([f"{c['name']}: {c['note']}" for c in missing])
+        best = (concept_vecs @ sentence_vecs.T).max(axis=1)
+        for concept, score in zip(missing[:], best):
+            if score >= CONCEPT_MATCH_THRESHOLD:
+                covered.append(concept["name"])
+                missing.remove(concept)
+
+    total = len(question.concepts) or 1
+    return {
+        "concept_score": round(len(covered) / total * 100, 1),
+        "covered": covered,
+        "missing": [c["name"] for c in missing],
+    }
+
+
+def similarity_score(question: Question, answer: str) -> float:
+    raw = rag.answer_similarity(question.id, answer)
+    scaled = (raw - SIMILARITY_FLOOR) / (SIMILARITY_CEILING - SIMILARITY_FLOOR)
+    return round(max(0.0, min(1.0, scaled)) * 100, 1)
+
+
+def communication_score(answer: str, similarity: float) -> float:
+    """Clarity of explanation, 0 to 100.
+
+    40 points  length: enough words to explain, not rambling
+    30 points  structure: several sentences and reasoning words (because, for example)
+    30 points  fluency: few filler words (um, like, basically)
+    An off topic answer is capped at 30, since clear talk about the wrong thing is not clear communication.
+    """
+    words = answer.split()
+    n = len(words)
+    if n == 0:
+        return 0.0
+
+    if n <= 25:
+        length = 40 * n / 25
+    elif n <= 180:
+        length = 40
+    else:
+        length = 30
+
+    text = f" {answer.lower()} "
+    sentence_points = 15 if len(_sentences(answer)) >= 2 else 7
+    reasoning_hits = sum(1 for w in REASONING_WORDS if f" {w}" in text)
+    structure = sentence_points + min(15, reasoning_hits * 5)
+
+    fillers = sum(text.count(f" {f} ") for f in FILLER_WORDS)
+    fluency = max(0.0, 30 - (fillers / n) * 300)
+
+    score = length + structure + fluency
+    if similarity < 20:
+        score = min(score, 30)
+    return round(min(100.0, score), 1)
+
+
+def evaluate(question: Question, answer: str) -> Dict:
+    coverage = concept_coverage(question, answer)
+    similarity = similarity_score(question, answer)
+    return {
+        "concept_score": coverage["concept_score"],
+        "similarity_score": similarity,
+        "communication_score": communication_score(answer, similarity),
+        "covered_concepts": coverage["covered"],
+        "missing_concepts": coverage["missing"],
+    }

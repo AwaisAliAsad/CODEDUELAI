@@ -17,6 +17,7 @@ import { useFaceMonitor } from "@/hooks/useFaceMonitor";
 import { enterFullscreen } from "@/hooks/useBrowserMonitor";
 import { faceReferenceKey } from "@/hooks/useProctoring";
 import { useVoice } from "@/hooks/useVoice";
+import { voiceReady } from "@/lib/nova";
 import ConsentCard from "@/components/interview/ConsentCard";
 import { ConsentIn, interviewApi, Rubric, Session } from "@/lib/api";
 import { LivenessChallenge } from "@/lib/proctor/detectors";
@@ -77,7 +78,36 @@ export default function Lobby() {
   ];
   const integrity = rubric?.integrity;
 
+  const [soundCheck, setSoundCheck] = useState("");
+
+  /** Plays a short tone and reports what the browser allows, so a silent setup can be diagnosed. */
+  async function checkSound(): Promise<string> {
+    try {
+      const ctx = new AudioContext();
+      if (ctx.state === "suspended") await ctx.resume();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      gain.gain.value = 0.15;
+      osc.frequency.value = 660;
+      osc.connect(gain).connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.4);
+      const state = ctx.state;
+      setTimeout(() => ctx.close().catch(() => undefined), 800);
+      return state === "running" ? "" : `Chrome is blocking sound on this page (audio ${state}).`;
+    } catch {
+      return "This browser cannot play sound from the page.";
+    }
+  }
+
   async function testVoice() {
+    setSoundCheck("");
+    const problem = await checkSound();
+    const engine = voiceReady() ? "her natural voice" : "the browser voice (her natural voice is still loading)";
+    setSoundCheck(
+      problem ||
+        `You should hear a short beep, then Nova speaking with ${engine}. If you hear nothing at all, the tab or site is muted in Chrome, or your Mac's sound output is off.`
+    );
     await voice.speak(`Hi ${firstName}, I'm Nova. Can you hear me clearly?`);
     setHeardVoice(true);
   }
@@ -157,6 +187,7 @@ export default function Lobby() {
                   <SpeakerHigh size={16} />
                   {voice.speaking ? "Playing" : "Play test voice"}
                 </Button>
+                {soundCheck && <p role="status" className="mt-2 caption-2 text-muted">{soundCheck}</p>}
               </div>
 
               {!accommodated && session && (

@@ -39,6 +39,22 @@ def _sentences(text: str, min_words: int = 3) -> List[str]:
     return [s.strip() for s in re.split(r"[.!?;\n]+", text) if len(s.strip().split()) >= min_words]
 
 
+WINDOW_WORDS = 12  # spoken answers arrive as one long unpunctuated line, so long sentences are read in pieces
+WINDOW_STEP = 6
+
+
+def _chunks(text: str) -> List[str]:
+    """Sentences, with long ones split into overlapping windows so each idea is judged on its own."""
+    out = []
+    for sentence in _sentences(text, min_words=5):
+        words = sentence.split()
+        if len(words) <= WINDOW_WORDS + WINDOW_STEP:
+            out.append(sentence)
+        else:
+            out += [" ".join(words[i:i + WINDOW_WORDS]) for i in range(0, len(words) - WINDOW_STEP, WINDOW_STEP)]
+    return out
+
+
 def concept_coverage(question: Question, answer: str) -> Dict:
     """Check each key concept two ways: by keyword/alias, then by meaning."""
     text = f" {_normalise(answer)} "
@@ -51,9 +67,9 @@ def concept_coverage(question: Question, answer: str) -> Dict:
             missing.append(concept)
 
     # Semantic pass: catches answers that explain an idea in their own words.
-    # Each sentence can earn at most ONE concept: the concept it is closest to.
+    # Each sentence (or piece of a long one) can earn at most ONE concept: the concept it is closest to.
     # (Without this, one general sentence on the topic would match every concept.)
-    sentences = _sentences(answer, min_words=5)
+    sentences = _chunks(answer)
     if missing and sentences:
         sentence_vecs = rag.embed(sentences)
         concept_vecs = rag.embed([f"{c['name']}: {c['note']}" for c in question.concepts])

@@ -29,6 +29,7 @@ INTERVIEWER = {"name": "Nova", "role": "Senior Software Engineer"}
 MAX_FOLLOWUPS = 2
 
 INTENTS = {
+    "complaint": r"\b(same question|asked (that|this|it) (already|before)|already asked|already answered|you(?:'re| are)? repeating|asking (the same|again)|ask(?:ed)? (?:the same|it) again)\b",
     "wait": r"^(?:(?:um+|uh+|hmm+|ok(?:ay)?|so|sorry)[ ,.]*)*(?:let me think|give me a (?:second|sec|moment|minute)|one (?:second|sec|moment|minute)|hold on|wait|just a (?:second|sec|moment)|let me see)\W*$",
     "repeat": r"\b(repeat|say (that|it) again|again please|pardon|didn'?t (get|hear)|come again)\b",
     "hint": r"\b(hint|clue|help me|give me a tip)\b",
@@ -180,7 +181,8 @@ def start(db: Session, session: InterviewSession, user: User) -> Dict:
     session.followup_count = 0
     session.transcript = []
     hello = _p(session, "greeting", name=first_name, nova=INTERVIEWER["name"], role=INTERVIEWER["role"].lower())
-    intro = _p(session, "intro", count=len(questions), topic=session.topic, level=session.difficulty.lower())
+    intro = _p(session, "intro", count=len(questions), qword="question" if len(questions) == 1 else "questions",
+               topic=session.topic, level=session.difficulty.lower())
     _say(session, out, "AI", f"{hello} {intro}", "greeting")
     state = _ask_question(session, questions, out, first=True)
     db.commit()
@@ -208,6 +210,12 @@ def reply(db: Session, session: InterviewSession, user: User, message: str) -> D
         _say(session, out, "AI", _p(session, "wait"), "ack")
         db.commit()
         return {"messages": out, "state": _state(session, questions, mode, _current_prompt(session, q)), "evaluation": None}
+
+    # --- "You asked that already": own the mistake and move on, like a person would
+    if intent == "complaint":
+        state = _next_or_finish(session, questions, out, user, reaction=_p(session, "apology"))
+        db.commit()
+        return {"messages": out, "state": state, "evaluation": None}
 
     # --- Repeat the current question
     if intent == "repeat":
@@ -262,11 +270,13 @@ def reply(db: Session, session: InterviewSession, user: User, message: str) -> D
     if level == "praise" and scores["covered_concepts"]:
         ack += " " + _p(session, "praise_detail", concepts=_join(scores["covered_concepts"][:2]))
 
-    # Ask a follow up on a missed concept (retrieved from the knowledge base)
+    # Ask a follow up on a missed concept (retrieved from the knowledge base), never one already asked
     if still_missing and session.followup_count < MAX_FOLLOWUPS:
         query = f"{q.prompt} {message}"
-        hits = rag.retrieve(query, q.topic, "followup", concepts=still_missing, k=1)
-        hit = next((h for h in hits if h["question_id"] == q.id), hits[0] if hits else None)
+        asked = {m["text"] for m in session.transcript or [] if m["kind"] in ("followup", "verify")}
+        hits = rag.retrieve(query, q.topic, "followup", concepts=still_missing, k=len(q.concept_names) + 4)
+        fresh = [h for h in hits if h["text"] not in asked and h["concept"] in still_missing]
+        hit = next((h for h in fresh if h["question_id"] == q.id), fresh[0] if fresh else None)
         if hit:
             session.followup_count += 1
             weak = hit["concept"]
@@ -286,6 +296,13 @@ def reply(db: Session, session: InterviewSession, user: User, message: str) -> D
             db.commit()
             return {"messages": out, "state": _state(session, questions, "followup", hit["text"]), "evaluation": scores}
 
+    if level == "weak":
+        # Moving on: a "let me push on that" line would promise a follow up that never comes
+        ack = _p(session, "weak_move_on")
+        if still_missing:
+            notes = rag.retrieve(_current_prompt(session, q), q.topic, "note", concepts=still_missing[:1], k=1)
+            if notes:
+                ack += " " + _p(session, "teach", note=notes[0]["text"])
     state = _next_or_finish(session, questions, out, user, reaction=ack)
     db.commit()
     return {"messages": out, "state": state, "evaluation": scores}

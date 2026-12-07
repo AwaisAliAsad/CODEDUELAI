@@ -12,11 +12,15 @@ DATA_DIR = Path(__file__).resolve().parent.parent / "data" / "questions"
 
 
 def seed_question_bank(db: Session) -> None:
-    if db.query(Question).count() == 0:
-        for file in sorted(DATA_DIR.glob("*.json")):
-            data = json.loads(file.read_text())
-            for q in data["questions"]:
+    existing = {(q.topic, q.prompt): q for q in db.query(Question).all()}
+    for file in sorted(DATA_DIR.glob("*.json")):
+        data = json.loads(file.read_text())
+        for q in data["questions"]:
+            row = existing.get((data["topic"], q["prompt"]))
+            if row is None:
                 db.add(Question(topic=data["topic"], **q))
-        db.commit()
+            elif row.concepts != q["concepts"]:
+                row.concepts = q["concepts"]  # keep aliases and notes in step with the JSON files
+    db.commit()
 
     rag.index_questions(db.query(Question).all())

@@ -21,9 +21,9 @@ POOLS: Dict[str, Sequence[str]] = {
         "Good to meet you, {name}. I'm {nova}, one of the {role}s here at CodeDuel.",
     ],
     "intro": [
-        "We'll go through {count} {topic} questions today, at {level} level. Think out loud, there's no rush, and if anything is unclear just ask me to repeat it or for a hint.",
-        "The plan is simple: {count} {topic} questions, {level} level. I care more about how you think than about perfect wording, so talk me through it. You can ask for a hint any time.",
-        "I've got {count} {topic} questions for you, pitched at {level} level. Take your time with each one, and feel free to ask me to repeat something or give you a nudge.",
+        "We'll go through {count} {topic} {qword} today, at {level} level. Think out loud, there's no rush, and if anything is unclear just ask me to repeat it or for a hint.",
+        "The plan is simple: {count} {topic} {qword}, {level} level. I care more about how you think than about perfect wording, so talk me through it. You can ask for a hint any time.",
+        "I've got {count} {topic} {qword} for you, pitched at {level} level. Take your time with each one, and feel free to ask me to repeat something or give you a nudge.",
     ],
     "first_lead": [
         "Let's start.",
@@ -96,11 +96,23 @@ POOLS: Dict[str, Sequence[str]] = {
         "One thing I'd like to hear more about: {concept}.",
         "There's one piece missing, and it matters here: {concept}.",
         "What I didn't hear much about was this: {concept}.",
-        "Let's go a bit deeper on one part. {concept}.",
+        "Let's go a bit deeper on one part: {concept}.",
         "One important piece didn't come up yet: {concept}.",
         "I want to push on one area, {concept}.",
         "There's a key idea we haven't covered yet: {concept}.",
         "Let me ask about one part you skipped over: {concept}.",
+    ],
+    "weak_move_on": [
+        "Okay, thanks for giving it a go.",
+        "Alright, thanks for talking me through that.",
+        "Okay, fair enough.",
+        "Thanks, that's useful to hear.",
+        "Okay, I appreciate you trying that one.",
+    ],
+    "apology": [
+        "Sorry, you're right, I already asked that.",
+        "My mistake, that was the same question again.",
+        "Fair point, I repeated myself there. Sorry about that.",
     ],
     "skip_comfort": [
         "No problem, that one is tricky.",

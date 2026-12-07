@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { loadVoice, prefetchNova, speakNova, stopNova, voiceReady } from "@/lib/nova";
 import { endOfTurnMs } from "@/lib/turnTaking";
+import { isCandidateSpeech } from "@/lib/voiceCommands";
 
 /**
  * Voice for the live interview.
@@ -11,6 +12,10 @@ import { endOfTurnMs } from "@/lib/turnTaking";
  *            Until that voice has loaded, the browser's text to speech is used.
  *   listen() the candidate talks; we show live words and send the answer
  *            automatically once they have clearly finished (see endOfTurnMs)
+ *
+ * The microphone may stay on while Nova talks (hands free). Words that are only
+ * Nova's own voice coming back through the speakers are ignored; real speech from
+ * the candidate calls onInterrupt, Nova stops, and their words become the answer.
  */
 
 const PREFERRED_VOICES = ["Samantha", "Google UK English Female", "Microsoft Aria", "Microsoft Jenny", "Karen", "Zira", "Google US English"];
@@ -34,7 +39,7 @@ function getRecognitionClass(): (new () => SpeechRecognitionLike) | null {
   return (w.SpeechRecognition || w.webkitSpeechRecognition || null) as (new () => SpeechRecognitionLike) | null;
 }
 
-export function useVoice(onAnswer: (text: string) => void) {
+export function useVoice(onAnswer: (text: string) => void, onInterrupt?: () => void) {
   const [speaking, setSpeaking] = useState(false);
   const [listening, setListening] = useState(false);
   const [interim, setInterim] = useState("");
@@ -48,6 +53,12 @@ export function useVoice(onAnswer: (text: string) => void) {
   const silenceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const wantListening = useRef(false);
   const onAnswerRef = useRef(onAnswer);
+  const onInterruptRef = useRef(onInterrupt);
+  onInterruptRef.current = onInterrupt;
+  const speakingRef = useRef(false);
+  const novaLine = useRef(""); // what Nova is saying right now, to recognise her echo
+  const ignoreBefore = useRef(0); // recognition results before this index were heard while Nova talked
+  const resultCount = useRef(0);
   const mutedRef = useRef(muted);
   onAnswerRef.current = onAnswer;
   mutedRef.current = muted;
@@ -68,11 +79,17 @@ export function useVoice(onAnswer: (text: string) => void) {
     };
   }, []);
 
+  const setTalking = (on: boolean, text = "") => {
+    speakingRef.current = on;
+    if (on) novaLine.current = text;
+    setSpeaking(on);
+  };
+
   const speak = useCallback(async (text: string): Promise<void> => {
     if (text && !mutedRef.current && voiceReady()) {
-      setSpeaking(true);
+      setTalking(true, text);
       const ok = await speakNova(text);
-      setSpeaking(false);
+      setTalking(false);
       if (ok) return;
     }
     return new Promise((resolve) => {
@@ -86,13 +103,13 @@ export function useVoice(onAnswer: (text: string) => void) {
       const done = () => {
         if (finished) return;
         finished = true;
-        setSpeaking(false);
+        setTalking(false);
         resolve();
       };
       // Safety net: some browsers never fire onend
       const fallback = setTimeout(done, text.split(" ").length * 480 + 3000);
 
-      setSpeaking(true);
+      setTalking(true, text);
       sentences.forEach((sentence, i) => {
         const u = new SpeechSynthesisUtterance(sentence.trim());
         if (voiceRef.current) u.voice = voiceRef.current;
@@ -117,7 +134,16 @@ export function useVoice(onAnswer: (text: string) => void) {
   const stopSpeaking = useCallback(() => {
     stopNova();
     if ("speechSynthesis" in window) window.speechSynthesis.cancel();
-    setSpeaking(false);
+    setTalking(false);
+  }, []);
+
+  /** Forget everything heard so far (Nova's echo while she was talking). */
+  const resetHeard = useCallback(() => {
+    if (silenceTimer.current) clearTimeout(silenceTimer.current);
+    ignoreBefore.current = resultCount.current;
+    finalText.current = "";
+    interimRef.current = "";
+    setInterim("");
   }, []);
 
   const deliver = useCallback(() => {
@@ -139,20 +165,39 @@ export function useVoice(onAnswer: (text: string) => void) {
     setInterim("");
     wantListening.current = true;
 
+    ignoreBefore.current = 0;
+    resultCount.current = 0;
     const rec = new Rec();
     rec.lang = "en-US";
     rec.continuous = true;
     rec.interimResults = true;
 
     rec.onresult = (e) => {
+      resultCount.current = e.results.length;
       let live = "";
-      for (let i = e.resultIndex; i < e.results.length; i++) {
+      for (let i = Math.max(e.resultIndex, ignoreBefore.current); i < e.results.length; i++) {
         const r = e.results[i];
         if (r.isFinal) finalText.current = `${finalText.current} ${r[0].transcript}`.trim();
         else live += r[0].transcript;
       }
       interimRef.current = live;
-      const heard = `${finalText.current} ${live}`.trim();
+      let heard = `${finalText.current} ${live}`.trim();
+      if (speakingRef.current) {
+        // Nova is talking: only real speech from the candidate counts, and it interrupts her
+        if (!isCandidateSpeech(heard, novaLine.current)) return;
+        stopNova();
+        if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+        setTalking(false);
+        onInterruptRef.current?.();
+        // Keep only the phrase being spoken now; earlier results were Nova's echo
+        const last = e.results.length - 1;
+        ignoreBefore.current = last;
+        finalText.current = e.results[last].isFinal ? e.results[last][0].transcript.trim() : "";
+        live = e.results[last].isFinal ? "" : e.results[last][0].transcript;
+        interimRef.current = live;
+        heard = `${finalText.current} ${live}`.trim();
+        ignoreBefore.current = last + (e.results[last].isFinal ? 1 : 0);
+      }
       setInterim(heard);
       if (silenceTimer.current) clearTimeout(silenceTimer.current);
       silenceTimer.current = setTimeout(deliver, endOfTurnMs(heard, !live));
@@ -172,6 +217,8 @@ export function useVoice(onAnswer: (text: string) => void) {
         interimRef.current = "";
       }
       if (wantListening.current) {
+        ignoreBefore.current = 0; // a restarted recognition numbers its results from zero
+        resultCount.current = 0;
         try {
           rec.start();
         } catch {
@@ -216,5 +263,5 @@ export function useVoice(onAnswer: (text: string) => void) {
     if (!mutedRef.current) prefetchNova(texts);
   }, []);
 
-  return { speak, prefetch, stopSpeaking, speaking, listen, stopListening, listening, interim, muted, setMuted, sttSupported };
+  return { speak, prefetch, stopSpeaking, resetHeard, speaking, listen, stopListening, listening, interim, muted, setMuted, sttSupported };
 }

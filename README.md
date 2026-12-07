@@ -11,7 +11,8 @@ Live AI mock interview platform. **Nova**, an AI interviewer character, asks que
 | M1 Auth | Sign up, log in, JWT, profile page (details, picture upload, password change), side menu |
 | M3 Interview setup | Topic (6), level (3), 1–5 questions, lobby with camera/mic/speaker check |
 | M4 AI interviewer | Nova as an animated AI orb that reacts while speaking, listening and thinking, with a natural neural voice (Kokoro, runs in the browser), speech to text (hands free), follow ups that first tell the candidate which concept was weak, hints, repeat, skip, camera nudges |
-| M4 Integrity | Camera: another person in frame deducts marks, looking away or repeated glances get Nova warnings then deductions. Tab switch detection (Nova asks you to return, 5 marks after 3 s), copy, paste, right click and screenshot keys blocked and logged, deductions with reasons in the report |
+| M4 Integrity | Informed consent (with an accessible option) before any camera or mic use. Camera: face presence, multiple faces, head and eye direction, identity consistency, frozen video, optional liveness check. Microphone: speech without lip movement, second voice (no recording, accent never judged). Browser: tab, focus, full screen, duplicate tab, copy, paste, screenshot keys. Verification question after a very strong answer. Central event service with confidence caps, dedupe and encrypted evidence; configurable 0 to 100 risk score (Low, Moderate, High, Critical) that never auto disqualifies. See `docs/INTEGRITY.md` |
+| Recruiter review | Live monitoring status, risk breakdown, event timeline with evidence, dismiss with reason, investigate, notes, final review status, JSON and CSV export (`/recruiter`, role recruiter or admin) |
 | M4 Behaviour | Face-API.js in the browser: presence, eye contact (landmarks), composure. Video never uploaded |
 | M5 Evaluation | RAG similarity, concept coverage (keyword + semantic), communication clarity |
 | M5 Rubric | 6 criteria, 4 level BARS scale, documented in `docs/RUBRIC.md` |
@@ -77,9 +78,21 @@ npm run dev
 
 Open http://localhost:3000 in **Chrome or Edge** (needed for voice input) and allow camera and microphone. The first visit downloads Nova's voice model (about 100 MB, cached after that). Until the voice is ready, the browser voice is used.
 
+Make a recruiter account (sign up first, then):
+```bash
+cd backend && python -m app.scripts.make_recruiter someone@example.com
+```
+
+Tests:
+```bash
+cd backend && pip install -r requirements-dev.txt && python -m pytest tests -q
+cd frontend && npm test
+```
+
 ## Interview flow
 
 1. Setup → choose topic, level, questions
-2. Lobby → meet Nova, check camera, mic and speakers
+2. Lobby → meet Nova, read how monitoring works and give consent (or choose the accessible option), check camera, mic and speakers, optional liveness check
 3. Live interview → Nova speaks, you answer by voice or typing. For a missed concept Nova first says which concept was weak, then asks up to 2 follow ups. Say "hint", "repeat" or "skip" any time. Stay on the tab: leaving for more than 3 seconds deducts marks
 4. Report → rubric score with explanation, integrity deductions with reasons
+5. Recruiter → reviews the risk score and timeline, dismisses false alarms, records a decision

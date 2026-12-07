@@ -28,3 +28,13 @@ def get_current_user(
             detail="User account not found.",
         )
     return user
+
+
+RECRUITER_ROLES = ("recruiter", "admin")
+
+
+def require_recruiter(user: User = Depends(get_current_user)) -> User:
+    """Only recruiters and admins may see integrity evidence."""
+    if user.role not in RECRUITER_ROLES:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Recruiter access only.")
+    return user

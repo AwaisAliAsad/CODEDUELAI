@@ -1,0 +1,19 @@
+{
+  "_comment": "Integrity risk scoring weights. Edit and restart the backend. Calibrate with real interviews before relying on the bands.",
+  "severity_points": { "INFO": 0, "LOW": 4, "MEDIUM": 10, "HIGH": 20 },
+  "category_weights": { "visual": 1.0, "audio": 0.9, "browser": 0.8, "identity": 1.1, "answer": 0.6 },
+  "category_cap": 45,
+  "repeat_decay": 0.7,
+  "duration_reference_seconds": 30,
+  "duration_bonus": 0.5,
+  "correlation_multiplier": { "1": 1.0, "2": 1.15, "3": 1.3 },
+  "min_category_points": 3,
+  "weak_confidence": 0.6,
+  "strong_confidence": 0.8,
+  "bands": [
+    { "name": "Low", "min": 0 },
+    { "name": "Moderate", "min": 25 },
+    { "name": "High", "min": 50 },
+    { "name": "Critical", "min": 75 }
+  ]
+}

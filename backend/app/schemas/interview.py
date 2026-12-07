@@ -15,6 +15,9 @@ class InterviewSetupRequest(BaseModel):
 
 class SessionOut(BaseModel):
     session_id: int
+    consent_given: bool = False
+    monitoring_mode: Optional[str] = None
+    liveness_status: Optional[str] = None
     topic: str
     difficulty: str
     question_count: int
@@ -56,9 +59,37 @@ class FacialMetricsIn(BaseModel):
     total_samples: int = Field(default=0, ge=0)
 
 
-class IntegrityIn(BaseModel):
-    kind: Literal[
-        "tab_switch", "screenshot", "copy", "paste", "devtools",
-        "multiple_faces", "looking_away", "frequent_glances",
-    ]
+class IntegrityEventIn(BaseModel):
+    """One event from the candidate's browser. Severity and deduction are decided on the server."""
+    event_type: str = Field(..., max_length=40)
     duration_ms: int = Field(default=0, ge=0, le=3_600_000)
+    confidence: Optional[float] = Field(default=None, ge=0, le=1)
+    evidence: Dict = Field(default_factory=dict)  # numbers and short labels only, never media
+
+
+class ConsentIn(BaseModel):
+    mode: Literal["full", "accommodated"]
+    camera: bool = False
+    microphone: bool = False
+    browser_monitoring: bool = Field(..., description="Must be true: browser activity is monitored in every mode")
+    accommodation_reason: Optional[str] = Field(default=None, max_length=500)
+
+
+class HeartbeatIn(BaseModel):
+    """Live monitoring status shown on the recruiter dashboard."""
+    camera: Literal["on", "off", "error", "accommodated"] = "off"
+    face_present: bool = False
+    face_count: int = Field(default=0, ge=0, le=20)
+    looking_at_screen: bool = False
+    microphone: Literal["on", "off", "error", "accommodated"] = "off"
+    speech: Literal["silent", "candidate", "other", "unknown"] = "unknown"
+    visible: bool = True
+    focused: bool = True
+    fullscreen: bool = False
+    identity: Literal["verified", "pending", "mismatch", "off"] = "off"
+    behaviour_score: int = Field(default=0, ge=0, le=100)
+
+
+class LivenessIn(BaseModel):
+    status: Literal["passed", "failed", "skipped"]
+    details: Dict = Field(default_factory=dict)

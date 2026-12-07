@@ -43,12 +43,15 @@ export interface Session {
   status: "planned" | "in_progress" | "completed";
   total_score: number | null;
   created_at: string;
+  consent_given: boolean;
+  monitoring_mode: "full" | "accommodated" | null;
+  liveness_status: string | null;
 }
 
 export interface ChatMessage {
   speaker: "AI" | "You";
   text: string;
-  kind: string; // greeting | question | weak_concept | followup | ack | hint | repeat | transition | closing | answer | nudge | integrity
+  kind: string; // greeting | question | weak_concept | followup | ack | hint | repeat | transition | closing | answer | nudge | integrity | verify
   concept?: string | null; // the weak concept a follow up is about
 }
 
@@ -106,17 +109,52 @@ export interface QuestionResult {
   clarity: number;
 }
 
-export type IntegrityKind =
-  | "tab_switch" | "screenshot" | "copy" | "paste" | "devtools"
-  | "multiple_faces" | "looking_away" | "frequent_glances";
+export type Severity = "INFO" | "LOW" | "MEDIUM" | "HIGH";
+export type RiskBand = "Low" | "Moderate" | "High" | "Critical";
 
+/** One deduction line in the candidate report. */
 export interface IntegrityEvent {
   kind: string;
   label: string;
   reason: string;
+  severity: Severity;
   seconds_away: number | null;
   penalty: number;
+  dismissed: boolean;
+  technical: boolean;
   at: string;
+}
+
+/** Event sent by the browser monitors (see backend services/integrity/catalog.py). */
+export interface IntegrityEventIn {
+  event_type: string;
+  duration_ms?: number;
+  confidence?: number;
+  evidence?: Record<string, string | number | boolean>;
+}
+
+export interface ConsentIn {
+  mode: "full" | "accommodated";
+  camera: boolean;
+  microphone: boolean;
+  browser_monitoring: boolean;
+  accommodation_reason?: string;
+}
+
+export type DeviceStatus = "on" | "off" | "error" | "accommodated";
+
+export interface Heartbeat {
+  camera: DeviceStatus;
+  face_present: boolean;
+  face_count: number;
+  looking_at_screen: boolean;
+  microphone: DeviceStatus;
+  speech: "silent" | "candidate" | "other" | "unknown";
+  visible: boolean;
+  focused: boolean;
+  fullscreen: boolean;
+  identity: "verified" | "pending" | "mismatch" | "off";
+  behaviour_score: number;
 }
 
 export interface Report {
@@ -127,6 +165,7 @@ export interface Report {
   total_score: number;
   rubric_score: number;
   integrity: { penalty: number; cap: number; events: IntegrityEvent[] };
+  accommodated: boolean;
   behaviour_score: number;
   answer_score: number;
   criteria: CriterionResult[];
@@ -160,8 +199,91 @@ export interface Rubric {
     grace_seconds: number;
     free_gaze_warnings: number;
     cap: number;
-    rules: { kind: string; label: string; penalty: number; reason: string }[];
+    retention_days: number;
+    consent_version: string;
+    events: CatalogEntry[];
   };
+}
+
+export interface CatalogEntry {
+  type: string;
+  category: string;
+  severity: Severity;
+  max_conf: number;
+  deduction: number;
+  dedupe_s: number;
+  label: string;
+  description: string;
+}
+
+// ---------------------------------------------------------------- recruiter
+
+/** Event as the recruiter sees it, with its evidence. */
+export interface ReviewEvent {
+  event_id: string;
+  interview_id: number;
+  candidate_id: number;
+  event_type: string;
+  category: string;
+  severity: Severity;
+  confidence: number;
+  label: string;
+  description: string;
+  timestamp: string;
+  last_seen: string | null;
+  duration_ms: number;
+  occurrences: number;
+  penalty: number;
+  review_status: "open" | "investigate" | "dismissed";
+  evidence_ref: string;
+  evidence?: Record<string, unknown> | null;
+  review_note?: string | null;
+  reviewed_at?: string | null;
+}
+
+export interface LiveStatus extends Partial<Heartbeat> {
+  online: boolean;
+  seconds_since_heartbeat: number | null;
+}
+
+export interface RiskSummary {
+  score: number;
+  band: RiskBand;
+  evidence_confidence: number;
+}
+
+export interface RiskDetail extends RiskSummary {
+  categories: Record<string, { points: number; events: number }>;
+  active_categories: string[];
+  correlation_multiplier: number;
+  capped_by: string | null;
+  bands: { name: RiskBand; min: number }[];
+}
+
+export type FinalReview = "pending" | "cleared" | "flagged";
+
+export interface ReviewSummary {
+  interview_id: number;
+  candidate: { id: number; name: string; email: string };
+  topic: string;
+  difficulty: string;
+  status: Session["status"];
+  monitoring_mode: "full" | "accommodated";
+  total_score: number | null;
+  risk: RiskSummary;
+  open_events: number;
+  review_status: FinalReview;
+  live: LiveStatus;
+  created_at: string;
+  ended_at: string | null;
+}
+
+export interface ReviewDetail extends ReviewSummary {
+  risk_detail: RiskDetail;
+  events: ReviewEvent[];
+  consent: { given_at: string | null; version: string | null; mode: string; accommodation_reason: string | null; liveness: string };
+  review_notes: string | null;
+  scores: { total: number; rubric: number; behaviour: number; answers: number; deduction: number };
 }
 
 // ---------------------------------------------------------------- auth storage
@@ -258,8 +380,42 @@ export const interviewApi = {
     request<ChatTurn>(`/api/interview/session/${id}/chat`, post({ message })),
   finish: (id: string | number, metrics: FacialMetrics) =>
     request<Session>(`/api/interview/session/${id}/finish`, post(metrics)),
-  integrity: (id: string | number, kind: IntegrityKind, duration_ms = 0) =>
-    request<{ penalty: number; logged: boolean }>(`/api/interview/session/${id}/integrity`, post({ kind, duration_ms })),
+  consent: (id: string | number, data: ConsentIn) => request<Session>(`/api/interview/session/${id}/consent`, post(data)),
+  event: (id: string | number, data: IntegrityEventIn) =>
+    request<{ logged: boolean; penalty: number; merged?: boolean; severity?: Severity }>(`/api/interview/session/${id}/events`, post(data)),
+  heartbeat: (id: string | number, data: Heartbeat) => request<{ ok: boolean }>(`/api/interview/session/${id}/heartbeat`, post(data)),
+  liveness: (id: string | number, status: "passed" | "failed" | "skipped", details: Record<string, string | number | boolean> = {}) =>
+    request<Session>(`/api/interview/session/${id}/liveness`, post({ status, details })),
   report: (id: string | number) => request<Report>(`/api/interview/session/${id}/report`),
   rubric: () => request<Rubric>("/api/interview/rubric"),
 };
+
+export const recruiterApi = {
+  list: (filters: { band?: string; review_status?: string } = {}) => {
+    const q = new URLSearchParams(Object.entries(filters).filter(([, v]) => v) as [string, string][]).toString();
+    return request<ReviewSummary[]>(`/api/recruiter/sessions${q ? `?${q}` : ""}`);
+  },
+  detail: (id: string | number) => request<ReviewDetail>(`/api/recruiter/sessions/${id}`),
+  reviewEvent: (eventId: string, status: ReviewEvent["review_status"], note?: string) =>
+    request<ReviewEvent>(`/api/recruiter/events/${eventId}`, { method: "PATCH", body: JSON.stringify({ status, note }) }),
+  reviewSession: (id: string | number, status: FinalReview, notes?: string) =>
+    request<{ review_status: FinalReview; review_notes: string | null }>(`/api/recruiter/sessions/${id}/review`, {
+      method: "PATCH",
+      body: JSON.stringify({ status, notes }),
+    }),
+  /** Downloads the integrity report as a file. */
+  async export(id: string | number, format: "json" | "csv") {
+    const res = await fetch(`${API_BASE}/api/recruiter/sessions/${id}/export?format=${format}`, {
+      headers: { Authorization: `Bearer ${getToken() ?? ""}` },
+    });
+    if (!res.ok) throw new Error("Export failed. Try again.");
+    const url = URL.createObjectURL(await res.blob());
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `integrity-report-interview-${id}.${format}`;
+    a.click();
+    URL.revokeObjectURL(url);
+  },
+};
+
+export const isRecruiter = (user: User | null) => !!user && ["recruiter", "admin"].includes(user.role);

@@ -9,11 +9,12 @@ from typing import Dict, List
 
 from sqlalchemy.orm import Session
 
-from app.models.evaluation import AnswerEvaluation, FacialMetrics, IntegrityEvent
+from app.models.evaluation import AnswerEvaluation, FacialMetrics
 from app.models.interview import InterviewSession
 from app.models.question import Question
 from app.services import rag
-from app.services.rubric import INTEGRITY_CAP, INTEGRITY_RULES, score_criteria
+from app.services.integrity import service as integrity_service
+from app.services.rubric import ANSWER_WEIGHT, score_criteria
 
 MIN_CAMERA_SAMPLES = 5
 
@@ -79,18 +80,20 @@ def _feedback(session: InterviewSession, rows: List[Dict], criteria: List[Dict],
 
 
 def _integrity(db: Session, session: InterviewSession) -> Dict:
-    """Every cheating signal with its reason, time and deduction."""
-    events = db.query(IntegrityEvent).filter_by(session_id=session.id).order_by(IntegrityEvent.id).all()
-    rows = [{
-        "kind": e.kind,
-        "label": INTEGRITY_RULES.get(e.kind, {}).get("label", e.kind),
-        "reason": INTEGRITY_RULES.get(e.kind, {}).get("reason", ""),
-        "seconds_away": round(e.duration_ms / 1000, 1) if e.duration_ms else None,
-        "penalty": e.penalty,
-        "at": e.created_at.replace(tzinfo=timezone.utc).isoformat() if e.created_at else None,  # SQLite drops the zone
-    } for e in events]
-    raw = sum(e.penalty for e in events)
-    return {"penalty": round(min(raw, INTEGRITY_CAP), 1), "cap": INTEGRITY_CAP, "events": rows}
+    """Mark deductions with reasons, for the candidate's report."""
+    d = integrity_service.deductions(db, session.id)
+    events = [{
+        "kind": e["event_type"],
+        "label": e["label"],
+        "reason": e["description"],
+        "severity": e["severity"],
+        "seconds_away": round(e["duration_ms"] / 1000, 1) if e["duration_ms"] else None,
+        "penalty": 0.0 if e["review_status"] == "dismissed" else e["penalty"],
+        "dismissed": e["review_status"] == "dismissed",
+        "technical": e["category"] == "technical",
+        "at": e["timestamp"],
+    } for e in d["events"]]
+    return {"penalty": d["penalty"], "cap": d["cap"], "events": events}
 
 
 def build_report(db: Session, session: InterviewSession) -> Dict:
@@ -115,12 +118,23 @@ def build_report(db: Session, session: InterviewSession) -> Dict:
     answer_points = round(sum(c["points"] for c in criteria if c["group"] == "answer"), 1)
 
     integrity = _integrity(db, session)
-    rubric_total = round(behaviour_points + answer_points, 1)
+    accommodated = session.monitoring_mode == "accommodated"
+    if accommodated:
+        # Camera or microphone could not be used (accessibility or hardware): behaviour is not assessed,
+        # the answers are scaled to 100 and a recruiter reviews the interview.
+        rubric_total = round(answer_points * 100 / ANSWER_WEIGHT, 1)
+    else:
+        rubric_total = round(behaviour_points + answer_points, 1)
 
     warnings = []
+    if accommodated:
+        warnings.append("Accommodation requested: behaviour was not assessed. This score is based on your answers only and is reviewed by a recruiter.")
+    technical = [e for e in integrity["events"] if e["technical"]]
+    if technical:
+        warnings.append("A technical issue with the camera or microphone was recorded. Technical issues are never treated as cheating.")
     if integrity["penalty"]:
         warnings.append(f"{integrity['penalty']} points were deducted for integrity issues. See the Integrity section for each reason.")
-    if not camera_ok:
+    if not camera_ok and not accommodated:
         warnings.append("Camera was not detected during the interview, so all behaviour criteria scored 0.")
     unanswered = sum(1 for r in rows if not r["answered"])
     if unanswered:
@@ -134,6 +148,7 @@ def build_report(db: Session, session: InterviewSession) -> Dict:
         "total_score": round(max(0.0, rubric_total - integrity["penalty"]), 1),
         "rubric_score": rubric_total,
         "integrity": integrity,
+        "accommodated": accommodated,
         "behaviour_score": behaviour_points,
         "answer_score": answer_points,
         "criteria": criteria,

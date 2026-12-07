@@ -24,6 +24,7 @@ from app.models.interview import InterviewSession
 from app.models.question import Question
 from app.models.user import User
 from app.services import evaluator, llm, rag
+from app.services.integrity import answer_check, service as integrity
 
 INTERVIEWER = {"name": "Nova", "role": "Senior Software Engineer"}
 MAX_FOLLOWUPS = 2
@@ -80,9 +81,38 @@ def _current_prompt(session: InterviewSession, q: Question) -> str:
     """The follow up Nova is waiting on, or the main question."""
     if session.followup_count > 0:
         for m in reversed(session.transcript or []):
-            if m["kind"] == "followup":
+            if m["kind"] in ("followup", "verify"):
                 return m["text"]
     return q.prompt
+
+
+def _pending_verification(session: InterviewSession) -> Dict:
+    """The verification question Nova is waiting on, if the last thing she asked was one."""
+    if session.followup_count == 0:
+        return {}
+    for m in reversed(session.transcript or []):
+        if m["kind"] in ("followup", "question"):
+            return {}
+        if m["kind"] == "verify":
+            return m
+    return {}
+
+
+def _first_quality(db: Session, session: InterviewSession, q: Question) -> float:
+    main = db.query(AnswerEvaluation).filter_by(session_id=session.id, question_id=q.id, is_followup=False).first()
+    return 0.6 * main.concept_score + 0.4 * main.similarity_score if main else 0.0
+
+
+def _verify_result(db: Session, session: InterviewSession, q: Question, verify: Dict, answer: str, skipped: bool) -> None:
+    """Answer integrity: log a weak explanation of a strong first answer for recruiter review (no marks)."""
+    explanation = 0.0 if skipped else answer_check.explanation_score(q, verify.get("concept", ""), answer)
+    found = answer_check.check(_first_quality(db, session, q), explanation, skipped)
+    if found:
+        integrity.record_event(
+            db, session, "ANSWER_INCONSISTENCY",
+            confidence=found["confidence"],
+            evidence={"question_id": q.id, "concept": verify.get("concept", ""), **found["evidence"]},
+        )
 
 
 def _covered_so_far(db: Session, session: InterviewSession, question: Question) -> List[str]:
@@ -193,6 +223,9 @@ def reply(db: Session, session: InterviewSession, user: User, message: str) -> D
     if intent == "skip":
         if not in_followup:
             _save(db, session, q, message, is_followup=False, scores=None)
+        verify = _pending_verification(session)
+        if verify:
+            _verify_result(db, session, q, verify, message, skipped=True)
         notes = rag.retrieve(_current_prompt(session, q), q.topic, "note", concepts=missing, k=1)
         teach = f" Quick pointer for later: {notes[0]['text']}" if notes else ""
         comfort = llm.phrase("No problem, that one is tricky.", context="The candidate skipped a question.")
@@ -202,8 +235,17 @@ def reply(db: Session, session: InterviewSession, user: User, message: str) -> D
         return {"messages": out, "state": state, "evaluation": None}
 
     # --- A real answer: evaluate it with the RAG evaluator
+    verify = _pending_verification(session)
     scores = evaluator.evaluate(q, message)
     _save(db, session, q, message, is_followup=in_followup, scores=scores)
+
+    if verify:
+        # Answer to the verification question: check it, react neutrally, move on
+        _verify_result(db, session, q, verify, message, skipped=False)
+        _say(session, out, "AI", llm.phrase("Thanks, that helps me understand your reasoning.", context="After a verification question."), "ack")
+        state = _next_or_finish(session, questions, out, user)
+        db.commit()
+        return {"messages": out, "state": state, "evaluation": scores}
     covered_now = _covered_so_far(db, session, q)
     still_missing = [c for c in q.concept_names if c not in covered_now]
     quality = 0.6 * scores["concept_score"] + 0.4 * scores["similarity_score"]
@@ -235,6 +277,20 @@ def reply(db: Session, session: InterviewSession, user: User, message: str) -> D
                 "weak_concept", concept=weak,
             )
             _say(session, out, "AI", hit["text"], "followup", concept=weak)
+            db.commit()
+            return {"messages": out, "state": _state(session, questions, "followup", hit["text"]), "evaluation": scores}
+
+    # Very strong first answer: one verification question about a concept they covered
+    if not in_followup and not still_missing and quality >= answer_check.VERIFY_MIN_QUALITY:
+        hit = answer_check.verification_question(q, scores["covered_concepts"])
+        if hit:
+            session.followup_count = MAX_FOLLOWUPS  # no further follow ups on this question
+            _say(session, out, "AI", ack, "ack")
+            _say(
+                session, out, "AI",
+                f"You covered {hit['concept']} well. So I can understand your reasoning, one quick question on it. {hit['text']}",
+                "verify", concept=hit["concept"],
+            )
             db.commit()
             return {"messages": out, "state": _state(session, questions, "followup", hit["text"]), "evaluation": scores}
 

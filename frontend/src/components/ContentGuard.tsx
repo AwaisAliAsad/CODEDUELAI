@@ -18,8 +18,21 @@ import { ShieldWarning } from "@phosphor-icons/react";
 
 export type GuardKind = "copy" | "paste" | "screenshot" | "devtools";
 
-export function emitIntegrity(kind: GuardKind) {
-  window.dispatchEvent(new CustomEvent<GuardKind>("codeduel:integrity", { detail: kind }));
+/** Event types sent to the server (see backend services/integrity/catalog.py). */
+export const GUARD_EVENT: Record<GuardKind, string> = {
+  copy: "COPY_ATTEMPT",
+  paste: "PASTE_ATTEMPT",
+  screenshot: "SCREENSHOT_ATTEMPT",
+  devtools: "DEVTOOLS_ATTEMPT",
+};
+
+export interface GuardDetail {
+  kind: GuardKind;
+  chars?: number; // size of a blocked paste
+}
+
+export function emitIntegrity(kind: GuardKind, chars?: number) {
+  window.dispatchEvent(new CustomEvent<GuardDetail>("codeduel:integrity", { detail: { kind, chars } }));
 }
 
 const isEditable = (el: EventTarget | null) =>
@@ -40,8 +53,8 @@ export default function ContentGuard() {
     document.body.classList.add("no-copy");
     let timer: ReturnType<typeof setTimeout>;
 
-    const flag = (kind: GuardKind) => {
-      emitIntegrity(kind);
+    const flag = (kind: GuardKind, chars?: number) => {
+      emitIntegrity(kind, chars);
       setNotice(kind);
       clearTimeout(timer);
       timer = setTimeout(() => setNotice(null), 3000);
@@ -61,7 +74,7 @@ export default function ContentGuard() {
     const onPaste = (e: ClipboardEvent) => {
       if (e.target instanceof HTMLElement && e.target.closest("[data-no-paste]")) {
         e.preventDefault();
-        flag("paste");
+        flag("paste", e.clipboardData?.getData("text").length ?? 0);
       }
     };
     const block = (e: Event) => {

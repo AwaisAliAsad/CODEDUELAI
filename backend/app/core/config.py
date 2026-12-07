@@ -15,6 +15,11 @@ class Settings(BaseSettings):
     LLM_ENABLED: bool = True
     LLM_MODEL: str = "Qwen/Qwen2.5-1.5B-Instruct"
     UPLOAD_DIR: str = "./uploads"
+    # Interview integrity: encryption key for evidence and notes (falls back to SECRET_KEY)
+    INTEGRITY_KEY: str = ""
+    # Integrity events and live monitoring data are deleted this many days after an interview ends
+    INTEGRITY_RETENTION_DAYS: int = 180
+    CONSENT_VERSION: str = "2026-12"
 
     class Config:
         env_file = ".env"

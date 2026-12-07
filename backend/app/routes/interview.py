@@ -9,14 +9,19 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.deps import get_current_user
-from app.models.evaluation import FacialMetrics, IntegrityEvent
+from app.models.evaluation import FacialMetrics
 from app.models.interview import InterviewSession
 from app.models.question import Question
 from app.models.user import User
-from app.schemas.interview import ChatRequest, ChatTurn, FacialMetricsIn, IntegrityIn, InterviewSetupRequest, SessionOut
+from app.core.config import settings
+from app.core.crypto import encrypt
+from app.schemas.interview import (
+    ChatRequest, ChatTurn, ConsentIn, FacialMetricsIn, HeartbeatIn, IntegrityEventIn, InterviewSetupRequest, LivenessIn, SessionOut,
+)
 from app.services import interviewer
 from app.services.report import build_report
-from app.services.rubric import GAZE_KINDS, integrity_penalty, public_rubric
+from app.services.integrity import catalog, service as integrity
+from app.services.rubric import public_rubric
 
 router = APIRouter(prefix="/api/interview", tags=["Interview"])
 
@@ -33,6 +38,9 @@ def _to_out(s: InterviewSession) -> SessionOut:
         status=s.status,
         total_score=s.total_score,
         created_at=s.created_at,
+        consent_given=s.consent_at is not None,
+        monitoring_mode=s.monitoring_mode,
+        liveness_status=s.liveness_status,
     )
 
 
@@ -82,6 +90,8 @@ def start_interview(session_id: int, user: User = Depends(get_current_user), db:
     session = _own_session(db, session_id, user)
     if session.status == "completed":
         raise HTTPException(status_code=400, detail="This interview is already finished.")
+    if not session.consent_at:
+        raise HTTPException(status_code=400, detail="Read the monitoring notice and give consent in the lobby first.")
     return interviewer.start(db, session, user)
 
 
@@ -94,20 +104,74 @@ def chat(session_id: int, payload: ChatRequest, user: User = Depends(get_current
     return interviewer.reply(db, session, user, payload.message.strip())
 
 
-@router.post("/session/{session_id}/integrity")
-def report_integrity(session_id: int, payload: IntegrityIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """Log a cheating signal from the browser. The server decides the penalty."""
+# ---------------------------------------------------------------- integrity monitoring
+
+@router.post("/session/{session_id}/consent", response_model=SessionOut)
+def give_consent(session_id: int, payload: ConsentIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Explicit consent before any camera or microphone use. Accommodated mode needs no camera or mic."""
     session = _own_session(db, session_id, user)
-    if session.status != "in_progress":
-        return {"penalty": 0, "logged": False}
-    earlier_gaze = db.query(IntegrityEvent).filter(
-        IntegrityEvent.session_id == session.id, IntegrityEvent.kind.in_(GAZE_KINDS)
-    ).count()
-    penalty = integrity_penalty(payload.kind, payload.duration_ms, earlier_gaze)
-    kind = "tab_return" if payload.kind == "tab_switch" and not penalty else payload.kind
-    db.add(IntegrityEvent(session_id=session.id, kind=kind, duration_ms=payload.duration_ms, penalty=penalty))
+    if session.status == "completed":
+        raise HTTPException(status_code=400, detail="This interview is already finished.")
+    if not payload.browser_monitoring:
+        raise HTTPException(status_code=400, detail="Browser activity monitoring is part of every interview. Please accept it to continue.")
+    if payload.mode == "full" and not (payload.camera and payload.microphone):
+        raise HTTPException(status_code=400, detail="Full monitoring needs camera and microphone consent. Choose the accessible option if you cannot use them.")
+    if payload.mode == "accommodated" and not (payload.accommodation_reason or "").strip():
+        raise HTTPException(status_code=400, detail="Tell us briefly why camera or microphone cannot be used.")
+    session.consent_at = datetime.now(timezone.utc)
+    session.consent_version = settings.CONSENT_VERSION
+    session.monitoring_mode = payload.mode
+    session.accommodation_reason = encrypt(payload.accommodation_reason) if payload.mode == "accommodated" else None
+    session.review_status = session.review_status or "pending"
     db.commit()
-    return {"penalty": penalty, "logged": True, "warning_only": penalty == 0}
+    return _to_out(session)
+
+
+def _monitored_session(db: Session, session_id: int, user: User) -> InterviewSession:
+    """Events are accepted only for the candidate's own interview, after consent, while it is running."""
+    session = _own_session(db, session_id, user)
+    if not session.consent_at:
+        raise HTTPException(status_code=403, detail="Monitoring needs consent first.")
+    return session
+
+
+@router.post("/session/{session_id}/events")
+def report_event(session_id: int, payload: IntegrityEventIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Record one monitoring event. The server decides severity, confidence limit and deduction."""
+    session = _monitored_session(db, session_id, user)
+    if session.status != "in_progress":
+        return {"logged": False, "penalty": 0}
+    if not catalog.get(payload.event_type):
+        raise HTTPException(status_code=422, detail="Unknown event type.")
+    evidence = {k: v for k, v in payload.evidence.items() if isinstance(v, (int, float, str, bool)) and len(str(v)) <= 200}
+    event = integrity.record_event(
+        db, session, payload.event_type,
+        duration_ms=payload.duration_ms, confidence=payload.confidence, evidence=evidence,
+    )
+    return {"logged": True, **event}
+
+
+@router.post("/session/{session_id}/heartbeat")
+def heartbeat(session_id: int, payload: HeartbeatIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Live status of every monitoring module, sent every few seconds during the interview."""
+    session = _monitored_session(db, session_id, user)
+    if session.status == "in_progress":
+        session.live_status = payload.model_dump()
+        session.last_heartbeat_at = datetime.now(timezone.utc)
+        db.commit()
+    return {"ok": True}
+
+
+@router.post("/session/{session_id}/liveness", response_model=SessionOut)
+def liveness(session_id: int, payload: LivenessIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Result of the optional liveness check in the lobby (head turn and blink)."""
+    session = _monitored_session(db, session_id, user)
+    session.liveness_status = payload.status
+    db.commit()
+    if payload.status == "failed":
+        details = {k: v for k, v in payload.details.items() if isinstance(v, (int, float, str, bool))}
+        integrity.record_event(db, session, "LIVENESS_FAILED", evidence=details)
+    return _to_out(session)
 
 
 @router.post("/session/{session_id}/finish", response_model=SessionOut)

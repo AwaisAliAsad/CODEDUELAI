@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import {
+  ArrowsOut,
   ArrowClockwise,
   Keyboard,
   Lightbulb,
@@ -26,9 +27,10 @@ import NovaAvatar, { NovaMood } from "@/components/interview/NovaAvatar";
 import CameraTile from "@/components/interview/CameraTile";
 import ChatPanel from "@/components/interview/ChatPanel";
 import { useAuth } from "@/hooks/useAuth";
-import { Suspicion, useFaceMonitor } from "@/hooks/useFaceMonitor";
-import { useIntegrity } from "@/hooks/useIntegrity";
+import { faceReferenceKey, Notice, useProctoring } from "@/hooks/useProctoring";
+import { enterFullscreen } from "@/hooks/useBrowserMonitor";
 import { useVoice } from "@/hooks/useVoice";
+import MonitorStrip from "@/components/interview/MonitorStrip";
 import { ChatMessage, ChatState, interviewApi, Session } from "@/lib/api";
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -50,11 +52,8 @@ export default function InterviewRoom() {
   const [ending, setEnding] = useState(false);
   const [elapsed, setElapsed] = useState(0);
 
-  const suspicionRef = useRef<(kind: Suspicion) => void>(() => {});
-  const { videoRef, live, metrics, liveScore } = useFaceMonitor(true, (kind) => suspicionRef.current(kind));
   const busy = useRef(false);
   const started = useRef(false);
-  const lastNudge = useRef(0);
   const stateRef = useRef<ChatState | null>(null);
   const handsFreeRef = useRef(handsFree);
   handsFreeRef.current = handsFree;
@@ -113,7 +112,16 @@ export default function InterviewRoom() {
   useEffect(() => {
     if (!user || started.current) return;
     started.current = true;
-    interviewApi.get(id).then(setSession).catch(() => {});
+    interviewApi
+      .get(id)
+      .then((s) => {
+        if (!s.consent_given) {
+          router.replace(`/session/${id}`); // consent always comes first, in the lobby
+          return;
+        }
+        setSession(s);
+      })
+      .catch(() => {});
     interviewApi
       .start(id)
       .then(async (turn) => {
@@ -127,7 +135,7 @@ export default function InterviewRoom() {
         }
       })
       .catch((err) => setError(err instanceof Error ? err.message : "Could not start the interview."));
-  }, [user, id, playAi]);
+  }, [user, id, playAi, router]);
 
   // Timer
   useEffect(() => {
@@ -135,29 +143,36 @@ export default function InterviewRoom() {
     return () => clearInterval(t);
   }, []);
 
-  // Nova reacts when the candidate leaves the frame (client side only)
-  useEffect(() => {
-    if (live.missingStreak === 5 && !busy.current && Date.now() - lastNudge.current > 30000) {
-      lastNudge.current = Date.now();
-      const nudge: ChatMessage = { speaker: "AI", text: "I can't see you right now. Could you move back into the frame?", kind: "nudge" };
-      setMessages((prev) => [...prev, nudge]);
-      setCaption(nudge.text);
-      voice.speak(nudge.text);
-    }
-  }, [live.missingStreak, voice]);
-
-  // Anti cheating: tab switches, copy, paste and screenshot attempts
+  // Nova speaks integrity notices and technical issues
   const say = useCallback(
-    (text: string, speak = true) => {
-      const m: ChatMessage = { speaker: "AI", text, kind: "integrity" };
+    (text: string, speak = true, kind = "integrity") => {
+      const m: ChatMessage = { speaker: "AI", text, kind };
       setMessages((prev) => [...prev, m]);
       setCaption(text);
       if (speak) return voice.speak(text);
     },
     [voice]
   );
+  const lastNotice = useRef<Record<string, number>>({});
+  const onNotice = useCallback(
+    (n: Notice) => {
+      if (Date.now() - (lastNotice.current[n.type] ?? 0) < 20000) return; // never nag about the same thing
+      lastNotice.current[n.type] = Date.now();
+      // Speak only when it will not cut into the candidate's answer or Nova's own question
+      say(n.text, !busy.current && !voice.listening && !voice.speaking, n.type === "FACE_MISSING" ? "nudge" : "integrity");
+    },
+    [say, voice]
+  );
+
   const [away, setAway] = useState(false);
-  useIntegrity(id, !!chatState && chatState.mode !== "done" && !ending, {
+  const accommodated = session?.monitoring_mode === "accommodated";
+  const monitoring = useProctoring({
+    sessionId: id,
+    active: !!chatState && chatState.mode !== "done" && !ending,
+    // Camera and microphone start only after consent to full monitoring is confirmed
+    accommodated: !(session?.consent_given && session.monitoring_mode === "full"),
+    novaSpeaking: voice.speaking,
+    onNotice,
     onLeave: () => {
       setAway(true);
       voice.stopListening(false);
@@ -174,30 +189,8 @@ export default function InterviewRoom() {
       );
       if (handsFreeRef.current && !busy.current && stateRef.current?.mode !== "done") voice.listen();
     },
-    onGuard: (kind, penalty) => {
-      const what = { copy: "Copying content", paste: "Pasting an answer", screenshot: "Taking a screenshot", devtools: "Opening developer tools" }[kind];
-      say(`${what} is not allowed in this interview.${penalty ? ` ${penalty} points were deducted and the reason is in your report.` : ""}`, false);
-    },
   });
-
-  // Anti cheating from the camera: another person, or reading from somewhere off screen
-  suspicionRef.current = async (kind: Suspicion) => {
-    if (!stateRef.current || stateRef.current.mode === "done" || ending) return;
-    let penalty = 0;
-    try {
-      penalty = (await interviewApi.integrity(id, kind)).penalty;
-    } catch {
-      /* still warn the candidate */
-    }
-    const cost = penalty ? ` ${penalty} marks were deducted and the reason is in your report.` : " This is a warning for now.";
-    const text = {
-      multiple_faces: `I can see another person in the camera. You must take this interview alone.${penalty ? cost : ""}`,
-      looking_away: `It looks like you are reading from somewhere off the screen. Please keep your eyes on the interview.${cost}`,
-      frequent_glances: `You keep glancing away from the screen. Please look at the interview while you answer.${cost}`,
-    }[kind];
-    // Speak only when it will not cut into the candidate's answer or Nova's own question
-    say(text, !busy.current && !voice.listening && !voice.speaking);
-  };
+  const { videoRef, live, metrics, liveScore } = monitoring.face;
 
   async function endInterview() {
     setEnding(true);
@@ -205,6 +198,8 @@ export default function InterviewRoom() {
     voice.stopSpeaking();
     try {
       await interviewApi.finish(id, metrics);
+      sessionStorage.removeItem(faceReferenceKey(id)); // the face reference never leaves this browser
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
       router.push(`/report/${id}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not end the interview.");
@@ -235,6 +230,14 @@ export default function InterviewRoom() {
         <div role="alert" className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-2 bg-canvas/95 p-6 text-center backdrop-blur-2xl">
           <p className="heading-5 text-warn">Return to the interview</p>
           <p className="body-6 text-muted">Leaving this screen for more than 3 seconds deducts marks.</p>
+        </div>
+      )}
+      {monitoring.fullscreenLost && !away && !done && (
+        <div role="alert" className="fixed inset-x-0 top-4 z-40 mx-auto flex w-fit items-center gap-4 rounded-2xl border border-warn/40 bg-surface-2 px-4 py-2 shadow-lg">
+          <p className="body-5 text-white">Full screen keeps the interview fair. Please return to it.</p>
+          <Button size="sm" onClick={() => enterFullscreen()}>
+            <ArrowsOut size={16} /> Full screen
+          </Button>
         </div>
       )}
       {/* Top bar */}
@@ -294,9 +297,17 @@ export default function InterviewRoom() {
 
             {/* Candidate camera, picture in picture (top right) */}
             <div className="w-full max-w-xs sm:absolute sm:right-4 sm:top-4 sm:w-44">
-              <CameraTile videoRef={videoRef} live={live} metrics={metrics} liveScore={liveScore} compact />
+              {accommodated ? (
+                <p className="rounded-2xl border border-line bg-surface-2 p-3 caption-5 text-muted">
+                  Accessible mode: camera and microphone are off. A recruiter reviews this interview.
+                </p>
+              ) : (
+                <CameraTile videoRef={videoRef} live={live} metrics={metrics} liveScore={liveScore} compact />
+              )}
             </div>
           </div>
+
+          <MonitorStrip face={live} audio={monitoring.audio} browser={monitoring.browser} accommodated={accommodated} />
 
           {/* Controls */}
           <div className="card flex flex-wrap items-center justify-center gap-2 p-2">
@@ -342,7 +353,7 @@ export default function InterviewRoom() {
         <aside className="card flex min-h-[420px] flex-col lg:min-h-0" aria-label="Interview transcript">
           <div className="flex items-center justify-between border-b border-line px-4 py-3">
             <p className="title-4">Live transcript</p>
-            <span className="caption-5 text-muted">Video stays on your device</span>
+            <span className="caption-5 text-muted">Video and audio stay on your device</span>
           </div>
           <div className="flex-1 overflow-y-auto">
             <ChatPanel
@@ -371,7 +382,10 @@ export default function InterviewRoom() {
                 id="answer"
                 data-no-paste
                 value={draft}
-                onChange={(e) => setDraft(e.target.value)}
+                onChange={(e) => {
+                  monitoring.onTyped(e.target.value.length - draft.length);
+                  setDraft(e.target.value);
+                }}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && !e.shiftKey) {
                     e.preventDefault();

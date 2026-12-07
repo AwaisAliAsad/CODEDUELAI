@@ -40,25 +40,26 @@ Points for a criterion = `score × weight / 100`. Total = sum of all six.
 
 ## 4. Integrity deductions (anti cheating)
 
-Integrity is not part of the 100 point rubric. Deductions are taken from the rubric total, so the final score is `rubric total − integrity deduction` (never below 0). The browser reports the event; the **server** decides the penalty (`rubric.py` `INTEGRITY_RULES`).
+Integrity is not part of the 100 point rubric. Deductions are taken from the rubric total, so the final score is `rubric total − integrity deduction` (never below 0). The browser reports events; the **server** decides severity, confidence and deduction (`services/integrity/catalog.py`). The full system, including the separate 0 to 100 risk score for recruiters, is in [`INTEGRITY.md`](INTEGRITY.md).
 
 | Event | Deduction | Why |
 |---|---|---|
-| Left the interview tab or window for more than 3 seconds | 5 | Nova asks the candidate to return at once. 3 seconds is the grace period for accidental clicks. Longer means answers could be looked up. |
+| Left the interview tab or window for more than 3 seconds | 5 | Nova asks the candidate to return at once. 3 seconds is the grace period for accidental clicks. |
 | Left and came back within 3 seconds | 0 (warning only) | Logged so the report is transparent, but not punished. |
-| Another person in the camera for over 2 seconds | 5 (at most once per 15 s) | Someone else could be helping. Face-API.js counts every face in each 1 second sample. |
-| Looking away for 3 seconds (head turned, or pupils moved to the side) while still in frame | Warning the first 2 times, then 2 | Looks like reading notes, a phone or another screen. Webcam gaze tracking is not perfect, so a single glance never costs marks. |
-| 5 or more glances away within 30 seconds | Same as above (shares the 2 free warnings) | Repeated short glances are a common way to read hidden notes. |
+| Another person in the camera for over 2 seconds | 5 (repeats within 15 s merged) | Someone else could be helping. |
+| Looking away for 3 seconds, or 5 glances in 30 seconds | Warning the first 2 times, then 2 | Webcam gaze tracking is approximate, so a single glance never costs marks. |
 | Screenshot or print key | 5 | Questions must not be captured and shared. |
 | Paste into the answer box | 3 | Answers must be the candidate's own words. |
-| Copy attempt | 2 | Lower than paste: copying alone does not change the answer. |
+| Copy attempt | 2 | Copying alone does not change the answer. |
 | Developer tools shortcut | 2 | Could be used to read the page source. |
+| Background speech, a second voice, identity or liveness signals, answer inconsistency | 0 | Can have innocent causes. They raise the risk score for a recruiter to review. |
+| Camera or microphone failure | 0 | A technical issue, never cheating. |
 
-Total deduction is capped at **30 points**, so one bad moment cannot erase the whole interview. Every event appears in the report's Integrity section with its reason, time and deduction.
+Total deduction is capped at **30 points**. Events with confidence below 0.5 never deduct. Every event appears in the report with its reason, and a recruiter can dismiss a false alarm with a reason, which returns the marks.
+
+**Accessible mode:** a candidate who cannot use a camera or microphone (accessibility need or hardware) chooses this at consent. Behaviour criteria are not assessed and the answer points are scaled to 100, so the candidate is not penalised for it.
 
 How eye direction is measured: for each eye, the darkest pixels inside the eye landmarks (the pupil) give a left to right position. The first 8 samples where the head faces the screen set the candidate's own normal position; a shift of more than 16% of the eye width counts as eyes away. Video never leaves the browser.
-
-Limits: a web page cannot fully block an operating system screenshot tool. The site blocks the keys it can see, wipes the clipboard, hides the page for a moment and logs the attempt.
 
 ## 5. Calibration
 

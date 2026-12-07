@@ -42,17 +42,31 @@ class FacialMetrics(Base):
 
 
 class IntegrityEvent(Base):
-    """A cheating signal seen in the browser: tab switch, copy, paste, screenshot key.
+    """One integrity event (tab switch, extra face, background speech, ...).
 
-    The penalty is decided on the server (services/rubric.py INTEGRITY_RULES),
-    so the browser cannot choose its own penalty.
+    Created only by services/integrity/service.py, which decides severity,
+    confidence limits, merging of duplicates and any mark deduction.
+    Evidence and recruiter notes are stored encrypted. No video or audio is stored.
     """
 
     __tablename__ = "integrity_events"
 
     id = Column(Integer, primary_key=True, index=True)
+    event_uid = Column(String(36), index=True)                 # public event ID
     session_id = Column(Integer, ForeignKey("interview_sessions.id"), nullable=False, index=True)
-    kind = Column(String(30), nullable=False)
+    user_id = Column(Integer, ForeignKey("users.id"), index=True)  # the candidate
+    kind = Column(String(40), nullable=False)                  # event type, e.g. TAB_SWITCH
+    category = Column(String(20))                              # visual | audio | browser | identity | answer | technical
+    severity = Column(String(10))                              # INFO | LOW | MEDIUM | HIGH
+    confidence = Column(Float)                                 # 0 to 1, separate from severity
+    description = Column(Text)
     duration_ms = Column(Integer, nullable=False, default=0)
-    penalty = Column(Float, nullable=False, default=0.0)
+    occurrences = Column(Integer, default=1)                   # merged repeats inside the dedupe window
+    penalty = Column(Float, nullable=False, default=0.0)       # marks deducted
+    evidence = Column(Text)                                    # encrypted JSON (numbers only, no media)
+    review_status = Column(String(20), default="open")         # open | investigate | dismissed
+    review_note = Column(Text)                                 # encrypted
+    reviewed_by = Column(Integer, ForeignKey("users.id"))
+    reviewed_at = Column(DateTime(timezone=True))
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    last_seen_at = Column(DateTime(timezone=True))

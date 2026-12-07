@@ -18,6 +18,7 @@ const KIND_LABEL: Record<string, string> = {
   integrity: "Integrity",
   hint: "Hint",
   nudge: "Camera",
+  verify: "Quick check",
 };
 
 /** Live transcript, styled like a messaging app. */

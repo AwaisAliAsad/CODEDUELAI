@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import Column, DateTime, Float, ForeignKey, Integer, JSON, String
+from sqlalchemy import Column, DateTime, Float, ForeignKey, Integer, JSON, String, Text
 
 from app.core.database import Base
 
@@ -26,5 +26,17 @@ class InterviewSession(Base):
     transcript = Column(JSON, nullable=False, default=list)  # [{speaker, text, kind}]
 
     total_score = Column(Float, nullable=True)  # saved when the interview ends
+
+    # Integrity monitoring (see services/integrity)
+    consent_at = Column(DateTime(timezone=True), nullable=True)   # explicit consent before any camera or mic use
+    consent_version = Column(String(20), nullable=True)
+    monitoring_mode = Column(String(20), nullable=True)           # full | accommodated
+    accommodation_reason = Column(Text, nullable=True)            # encrypted
+    liveness_status = Column(String(20), nullable=True)           # passed | failed | skipped
+    live_status = Column(JSON, nullable=True)                     # last heartbeat from the candidate's browser
+    last_heartbeat_at = Column(DateTime(timezone=True), nullable=True)
+    review_status = Column(String(20), nullable=True)             # pending | cleared | flagged (recruiter)
+    review_notes = Column(Text, nullable=True)                    # encrypted
+    reviewed_by = Column(Integer, ForeignKey("users.id"), nullable=True)
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
     ended_at = Column(DateTime(timezone=True), nullable=True)

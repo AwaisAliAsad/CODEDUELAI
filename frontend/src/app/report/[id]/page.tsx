@@ -123,27 +123,32 @@ export default function ReportPage() {
               <p className="mt-1 caption-2 text-muted">
                 Another person in the camera, tab switches over {rubric.integrity.grace_seconds} seconds, screenshots, copy and paste are deducted from the total.
                 Looking away is a warning the first {rubric.integrity.free_gaze_warnings} times. Total deduction is capped at {rubric.integrity.cap} points.
+                Camera or microphone problems are technical issues and never cost marks. A recruiter reviews every event and can dismiss false alarms.
               </p>
+              {report.accommodated && (
+                <p className="mt-1 caption-2 text-white">Accessible mode: behaviour was not assessed and your answers count for the full score.</p>
+              )}
             </div>
             <span className={`chip ${report.integrity.penalty ? "border-danger/50 text-danger" : "border-accent/50 text-accent"}`}>
               {report.integrity.penalty ? `−${report.integrity.penalty} points` : "No deductions"}
             </span>
           </div>
           {report.integrity.events.length === 0 ? (
-            <p className="mt-4 body-6 text-muted">You stayed on the interview screen the whole time. Well done.</p>
+            <p className="mt-4 body-6 text-muted">Nothing was flagged during your interview. Well done.</p>
           ) : (
             <ul className="mt-4 flex flex-col gap-2">
               {report.integrity.events.map((e, i) => (
-                <li key={i} className="flex items-start justify-between gap-4 rounded-xl border border-line bg-surface-2 px-4 py-3">
+                <li key={i} className={`flex items-start justify-between gap-4 rounded-xl border border-line bg-surface-2 px-4 py-3 ${e.dismissed ? "opacity-60" : ""}`}>
                   <div>
                     <p className="body-4">
                       {e.label}
-                      {e.seconds_away ? <span className="caption-5 text-muted"> · {e.seconds_away}s away</span> : null}
+                      {e.seconds_away ? <span className="caption-5 text-muted"> · {e.seconds_away}s</span> : null}
+                      {e.dismissed && <span className="caption-5 text-accent"> · dismissed by recruiter</span>}
                     </p>
                     <p className="caption-2 text-muted">{e.reason}</p>
                   </div>
                   <div className="shrink-0 text-right">
-                    <p className={`body-4 tabular-nums ${e.penalty ? "text-danger" : "text-muted"}`}>{e.penalty ? `−${e.penalty}` : "Warning"}</p>
+                    <p className={`body-4 tabular-nums ${e.penalty ? "text-danger" : "text-muted"}`}>{e.penalty ? `−${e.penalty}` : e.technical ? "Technical issue" : e.dismissed ? "No penalty" : "Warning"}</p>
                     <p className="caption-5 text-faint">
                       {new Date(e.at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
                     </p>

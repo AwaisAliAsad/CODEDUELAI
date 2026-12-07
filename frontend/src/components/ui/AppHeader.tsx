@@ -3,16 +3,17 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { ChartLineUp, PlusCircle, SignOut, UserCircle } from "@phosphor-icons/react";
+import { ChartLineUp, PlusCircle, ShieldCheck, SignOut, UserCircle } from "@phosphor-icons/react";
 import Logo from "./Logo";
 import UserAvatar from "./UserAvatar";
-import { clearAuth, User } from "@/lib/api";
+import { clearAuth, isRecruiter, User } from "@/lib/api";
 
 const NAV = [
   { label: "Dashboard", href: "/dashboard", icon: ChartLineUp },
   { label: "New interview", href: "/setup", icon: PlusCircle },
   { label: "Profile", href: "/profile", icon: UserCircle },
 ];
+const RECRUITER_NAV = { label: "Integrity review", href: "/recruiter", icon: ShieldCheck };
 
 /**
  * Side menu used on every signed in page.
@@ -40,7 +41,7 @@ export default function AppHeader({ user }: { user: User | null }) {
   const menu = (
     <>
       <nav aria-label="Main" className="flex flex-col gap-1">
-        {NAV.map(({ label, href, icon: Icon }, i) => {
+        {(isRecruiter(user) ? [...NAV, RECRUITER_NAV] : NAV).map(({ label, href, icon: Icon }, i) => {
           const active = pathname.startsWith(href);
           return (
             <Link

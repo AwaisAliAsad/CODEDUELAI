@@ -2,11 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { speakNova, stopNova, voiceReady } from "@/lib/nova";
+import { loadVoice, speakNova, stopNova, voiceReady } from "@/lib/nova";
 
 /**
  * Voice for the live interview.
- *   speak()  Nova talks with the Kokoro neural voice and 3D lip sync (lib/nova.ts).
+ *   speak()  Nova talks with the Kokoro neural voice (lib/nova.ts).
  *            Until that voice has loaded, the browser's text to speech is used.
  *   listen() the candidate talks; we show live words and send the answer
  *            automatically after a short pause (like a real conversation)
@@ -54,6 +54,7 @@ export function useVoice(onAnswer: (text: string) => void) {
 
   // Pick a natural English voice once the browser has loaded its voices
   useEffect(() => {
+    loadVoice(); // start downloading Nova's natural voice in the background
     setSttSupported(!!getRecognitionClass());
     if (!("speechSynthesis" in window)) return;
     const pick = () => {

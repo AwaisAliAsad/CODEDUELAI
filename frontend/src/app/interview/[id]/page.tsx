@@ -22,8 +22,7 @@ import {
 } from "@phosphor-icons/react";
 import Logo from "@/components/ui/Logo";
 import { Button } from "@/components/ui/Button";
-import type { NovaMood } from "@/components/interview/NovaAvatar";
-import NovaAgent from "@/components/interview/NovaAgent";
+import NovaAvatar, { NovaMood } from "@/components/interview/NovaAvatar";
 import CameraTile from "@/components/interview/CameraTile";
 import ChatPanel from "@/components/interview/ChatPanel";
 import { useAuth } from "@/hooks/useAuth";
@@ -265,7 +264,9 @@ export default function InterviewRoom() {
               <span className={`chip ${mood === "listening" ? "border-accent/60 text-accent" : ""}`}>{status}</span>
             </div>
 
-            <NovaAgent mood={mood} className="mt-8 aspect-square w-full max-w-xs sm:mt-0 sm:max-w-sm" />
+            <div className="mt-8 sm:mt-0">
+              <NovaAvatar mood={mood} size={240} />
+            </div>
 
             <p className="max-w-xl text-center body-2 text-white transition duration-300 ease-out" aria-live="polite">
               {caption || "Connecting you to Nova"}

@@ -7,7 +7,7 @@ import { useParams, useRouter } from "next/navigation";
 import { CheckCircle, Circle, SpeakerHigh, Warning, ShieldCheck } from "@phosphor-icons/react";
 import AppHeader from "@/components/ui/AppHeader";
 import { Button } from "@/components/ui/Button";
-import NovaAgent from "@/components/interview/NovaAgent";
+import NovaAvatar from "@/components/interview/NovaAvatar";
 import CameraTile from "@/components/interview/CameraTile";
 import { useAuth } from "@/hooks/useAuth";
 import { useFaceMonitor } from "@/hooks/useFaceMonitor";
@@ -56,7 +56,7 @@ export default function Lobby() {
         <div className="grid gap-6 lg:grid-cols-2">
           {/* Meet Nova */}
           <section className="card flex flex-col items-center gap-6 p-8 text-center">
-            <NovaAgent mood={voice.speaking ? "speaking" : "idle"} className="aspect-square w-full max-w-xs" />
+            <NovaAvatar mood={voice.speaking ? "speaking" : "idle"} size={200} />
             <div>
               <p className="caption-4 text-accent">Your interviewer</p>
               <h1 className="heading-5 mt-2">Meet Nova</h1>

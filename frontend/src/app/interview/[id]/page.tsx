@@ -65,9 +65,10 @@ export default function InterviewRoom() {
   const playAi = useCallback(
     async (aiMessages: ChatMessage[]) => {
       busy.current = true;
-      for (const m of aiMessages) {
-        setThinking(true);
-        await wait(450 + Math.min(m.text.length * 6, 900));
+      voice.prefetch(aiMessages.map((m) => m.text)); // prepare every line now, so there is no gap between them
+      for (let i = 0; i < aiMessages.length; i++) {
+        const m = aiMessages[i];
+        if (i > 0) await wait(250); // a natural breath between sentences, not a fake typing delay
         setThinking(false);
         setMessages((prev) => [...prev, m]);
         setCaption(m.text);

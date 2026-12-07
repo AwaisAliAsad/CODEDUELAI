@@ -8,8 +8,8 @@ Nova runs the conversation like a real interviewer:
 
 Every follow up, hint and short explanation is RETRIEVED from the RAG
 knowledge base (services/rag.py). Nova does not call any LLM API.
-Small talk (greeting, reactions, transitions) is rephrased by a small local
-model (services/llm.py) so Nova does not repeat the same fixed lines.
+Small talk (greeting, reactions, transitions) comes from a phrase bank with
+many variants per line (services/phrases.py), never repeated in one interview.
 Questions and follow ups are always spoken word for word from the knowledge base.
 """
 
@@ -22,7 +22,7 @@ from app.models.evaluation import AnswerEvaluation
 from app.models.interview import InterviewSession
 from app.models.question import Question
 from app.models.user import User
-from app.services import phrases, evaluator, llm, rag
+from app.services import phrases, evaluator, rag
 from app.services.integrity import answer_check, service as integrity
 
 INTERVIEWER = {"name": "Nova", "role": "Senior Software Engineer"}
@@ -235,7 +235,7 @@ def reply(db: Session, session: InterviewSession, user: User, message: str) -> D
             _verify_result(db, session, q, verify, message, skipped=True)
         notes = rag.retrieve(_current_prompt(session, q), q.topic, "note", concepts=missing, k=1)
         teach = f" {_p(session, 'teach', note=notes[0]['text'])}" if notes else ""
-        comfort = llm.phrase(_p(session, "skip_comfort"), context="The candidate skipped a question.")
+        comfort = _p(session, "skip_comfort")
         state = _next_or_finish(session, questions, out, user, reaction=f"{comfort}{teach}")
         db.commit()
         return {"messages": out, "state": state, "evaluation": None}
@@ -257,7 +257,8 @@ def reply(db: Session, session: InterviewSession, user: User, message: str) -> D
 
     first_name = user.full_name.split()[0]
     level = "praise" if quality >= 70 else "partial" if quality >= 40 else "weak"
-    ack = llm.phrase(_p(session, level, name=first_name), context=f"Reacting to the candidate's answer. Answer quality: {round(quality)} out of 100.")
+    # The phrase bank gives variety instantly; rewording with the local model added about a second per reply
+    ack = _p(session, level, name=first_name)
     if level == "praise" and scores["covered_concepts"]:
         ack += " " + _p(session, "praise_detail", concepts=_join(scores["covered_concepts"][:2]))
 

@@ -2,7 +2,7 @@
 
 Live AI mock interview platform. **Nova**, an AI interviewer character, asks questions out loud, listens, asks follow ups, and scores the candidate on a published rubric (50% behaviour, 50% answers).
 
-**No LLM API is used.** Follow ups, hints and feedback are retrieved from a curated knowledge base with RAG (ChromaDB + local sentence-transformer embeddings). A small local model (Qwen2.5 1.5B, runs on this computer) only rephrases Nova's small talk so she does not repeat fixed lines; questions and follow ups are always spoken word for word from the knowledge base.
+**No LLM API is used.** Follow ups, hints and feedback are retrieved from a curated knowledge base with RAG (ChromaDB + local sentence-transformer embeddings). Nova's small talk comes from a phrase bank with many variants per line, never repeated within one interview, so replies are instant; questions and follow ups are always spoken word for word from the knowledge base.
 
 ## What is implemented
 
@@ -36,7 +36,7 @@ fyp implementation/
 │           ├── rag.py             ChromaDB vector store: index + retrieve
 │           ├── evaluator.py       scores one answer (concepts, accuracy, clarity)
 │           ├── interviewer.py     Nova: conversation logic (follow up, hint, skip…)
-│           ├── llm.py             local Qwen model that rephrases Nova's small talk
+│           ├── llm.py             optional local Qwen paraphraser (not used in live replies, it added about a second each)
 │           ├── rubric.py          rubric weights, levels, descriptors
 │           ├── report.py          final report + RAG feedback
 │           └── seed.py            loads JSON into DB
@@ -63,11 +63,6 @@ pip install -r requirements.txt
 uvicorn app.main:app --reload --port 8000
 ```
 
-Optional, once: download Nova's local model (about 3 GB). Without it Nova uses template sentences.
-```bash
-python -c "from huggingface_hub import snapshot_download; snapshot_download('Qwen/Qwen2.5-1.5B-Instruct')"
-```
-Set `LLM_ENABLED=false` in `backend/.env` to turn it off.
 
 Frontend:
 ```bash

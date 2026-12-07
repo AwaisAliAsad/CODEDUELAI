@@ -8,7 +8,7 @@ from app.core.config import settings
 from app.core.database import Base, SessionLocal, add_missing_columns, engine
 from app.models import evaluation, interview, question, user  # noqa: F401  (registers tables)
 from app.routes import auth, interview as interview_routes, questions, recruiter
-from app.services import llm
+from app.services import llm, rag
 from app.services.integrity import service as integrity_service
 from app.services.seed import seed_question_bank
 
@@ -19,7 +19,9 @@ with SessionLocal() as db:
     seed_question_bank(db)
     integrity_service.upgrade_legacy_events(db)  # events saved by the earlier version
     integrity_service.purge_expired(db)          # data retention policy (INTEGRITY_RETENTION_DAYS)
-llm.load_in_background()  # Nova's natural voice; templates are used until it is ready
+# Load the embedding model and vector store now, so the candidate's first answer is not slow
+rag.embed(["warm up"])
+rag.retrieve("warm up", "DBMS", "followup", k=1)
 
 app = FastAPI(
     title="CodeDuel AI API",

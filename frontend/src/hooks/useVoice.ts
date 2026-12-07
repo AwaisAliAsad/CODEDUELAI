@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { loadVoice, speakNova, stopNova, voiceReady } from "@/lib/nova";
+import { loadVoice, prefetchNova, speakNova, stopNova, voiceReady } from "@/lib/nova";
 import { endOfTurnMs } from "@/lib/turnTaking";
 
 /**
@@ -155,7 +155,7 @@ export function useVoice(onAnswer: (text: string) => void) {
       const heard = `${finalText.current} ${live}`.trim();
       setInterim(heard);
       if (silenceTimer.current) clearTimeout(silenceTimer.current);
-      silenceTimer.current = setTimeout(deliver, endOfTurnMs(heard));
+      silenceTimer.current = setTimeout(deliver, endOfTurnMs(heard, !live));
     };
     rec.onerror = (e) => {
       if (e.error === "not-allowed") {
@@ -212,5 +212,9 @@ export function useVoice(onAnswer: (text: string) => void) {
     if (silenceTimer.current) clearTimeout(silenceTimer.current);
   }, []);
 
-  return { speak, stopSpeaking, speaking, listen, stopListening, listening, interim, muted, setMuted, sttSupported };
+  const prefetch = useCallback((texts: string[]) => {
+    if (!mutedRef.current) prefetchNova(texts);
+  }, []);
+
+  return { speak, prefetch, stopSpeaking, speaking, listen, stopListening, listening, interim, muted, setMuted, sttSupported };
 }

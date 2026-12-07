@@ -32,11 +32,12 @@ export function peakLevel(buffer: AudioBuffer): number {
   return peak;
 }
 const SILENT_PEAK = 0.01;
-const SETUP_KEY = "codeduel-nova-voice-setup";
+const SETUP_KEY = "codeduel-nova-voice-setup-v2";
+const SETUP_TIMEOUT_MS = 40_000; // a setup that is not ready by then is skipped (slow download or stuck GPU)
 
 /** Setups tried in order until one produces audible speech. */
 const SETUPS = [
-  { name: "gpu, local voice", endpoints: ["webgpu"], local: true },
+  { name: "gpu fp32, local voice", endpoints: ["webgpu"], local: true }, // fast; fp16 gave pure silence on some Macs
   { name: "cpu, local voice", endpoints: ["wasm"], local: true },
   { name: "cpu, hosted voice", endpoints: ["wasm"], local: false },
 ];
@@ -52,12 +53,16 @@ export function loadVoice(): Promise<any> {
       const saved = Number(localStorage.getItem(SETUP_KEY) ?? 0);
       const order = [...SETUPS.slice(saved), ...SETUPS.slice(0, saved)];
       for (const setup of order) {
+        let timer: ReturnType<typeof setTimeout> | undefined;
         try {
+          const limit = new Promise<never>((_, reject) => {
+            timer = setTimeout(() => reject(new Error("took too long")), SETUP_TIMEOUT_MS);
+          });
           const instance = new HeadTTS({
             endpoints: setup.endpoints,
             languages: ["en-us"],
             voices: [VOICE],
-            dtypeWebgpu: "fp16",
+            dtypeWebgpu: "fp32",
             dtypeWasm: "q8",
             workerModule: `${HEADTTS_BASE}/modules/worker-tts.mjs`,
             dictionaryURL: `${HEADTTS_BASE}/dictionaries/`,
@@ -65,14 +70,18 @@ export function loadVoice(): Promise<any> {
             ...(setup.local ? { voiceURL: `${window.location.origin}/voices` } : {}),
             audioCtx,
           });
-          await instance.connect();
+          await Promise.race([instance.connect(), limit]);
           instance.setup({ voice: VOICE, language: "en-us", speed: 1, audioEncoding: "wav" });
           // Warm up (the first synthesis is slow) and make sure the output is not silent
           let peak = 0;
-          await instance.synthesize({ input: "Hello there." }, (m: any) => {
-            const audio = m?.type === "audio" ? m.data?.audio : null;
-            if (audio) peak = Math.max(peak, peakLevel(audio));
-          });
+          await Promise.race([
+            instance.synthesize({ input: "Hello there." }, (m: any) => {
+              const audio = m?.type === "audio" ? m.data?.audio : null;
+              if (audio) peak = Math.max(peak, peakLevel(audio));
+            }),
+            limit,
+          ]);
+          clearTimeout(timer);
           if (peak >= SILENT_PEAK) {
             localStorage.setItem(SETUP_KEY, String(SETUPS.indexOf(setup)));
             tts = instance;
@@ -81,6 +90,7 @@ export function loadVoice(): Promise<any> {
           console.warn(`Kokoro produced silence (${setup.name}), trying the next setup`);
           instance.close?.();
         } catch (err) {
+          clearTimeout(timer);
           console.warn(`Kokoro setup failed (${setup.name})`, err);
         }
       }
@@ -113,6 +123,52 @@ function play(buffer: AudioBuffer, gen: number): Promise<void> {
   });
 }
 
+/** Audio for one line, synthesised in the background and played as it arrives. */
+interface Job {
+  chunks: AudioBuffer[];
+  silent: number;
+  done: boolean;
+  wake: (() => void)[];
+}
+const jobs = new Map<string, Job>();
+
+function startJob(text: string): Job {
+  const job: Job = { chunks: [], silent: 0, done: false, wake: [] };
+  const notify = () => job.wake.splice(0).forEach((w) => w());
+  tts
+    .synthesize({ input: text }, (message: any) => {
+      const audio = message?.type === "audio" ? message.data?.audio : null;
+      if (!audio) return;
+      if (peakLevel(audio) < SILENT_PEAK) job.silent++; // never play silence
+      else job.chunks.push(audio);
+      notify();
+    })
+    .catch((err: unknown) => console.warn("Kokoro speech failed", err))
+    .finally(() => {
+      job.done = true;
+      notify();
+    });
+  return job;
+}
+
+/** Chunk i of a job, or null when the line has no more audio. */
+function chunkAt(job: Job, i: number): Promise<AudioBuffer | null> {
+  if (job.chunks[i]) return Promise.resolve(job.chunks[i]);
+  if (job.done) return Promise.resolve(null);
+  return new Promise((resolve) => job.wake.push(() => chunkAt(job, i).then(resolve)));
+}
+
+/**
+ * Start preparing lines Nova is about to say, so each one is ready the moment
+ * the previous one ends (no gap while the voice is generated).
+ */
+export function prefetchNova(texts: string[]) {
+  if (!voiceReady()) return;
+  texts.forEach((t) => {
+    if (t && !jobs.has(t)) jobs.set(t, startJob(t));
+  });
+}
+
 /**
  * Speak with the Kokoro voice. Resolves when Nova has finished talking.
  * Returns false if the voice is not ready, fails, or is too slow to start,
@@ -125,38 +181,25 @@ export async function speakNova(text: string): Promise<boolean> {
     if (audioCtx!.state === "suspended") await audioCtx!.resume().catch(() => undefined);
     if (audioCtx!.state !== "running") return false; // the browser blocked audio (no click on this page yet)
 
-    // Sentences arrive one by one; play each as soon as it is ready
-    let queue = Promise.resolve();
-    let silentChunks = 0;
-    let gotAudio!: () => void;
-    const firstAudio = new Promise<void>((r) => (gotAudio = r));
-    const synth = tts.synthesize({ input: text }, (message: any) => {
-      const audio = message?.type === "audio" ? message.data?.audio : null;
-      if (audio && gen === generation) {
-        if (peakLevel(audio) < SILENT_PEAK) {
-          silentChunks++;
-          return; // never play silence; if the whole line is silent the browser voice takes over
-        }
-        gotAudio();
-        queue = queue.then(() => play(audio, gen));
-      }
-    });
-    const started = await Promise.race([
-      firstAudio.then(() => true),
-      synth.then(() => false), // finished with nothing audible
-      new Promise<boolean>((r) => setTimeout(() => r(false), FIRST_AUDIO_TIMEOUT_MS)),
+    const job = jobs.get(text) ?? startJob(text);
+    jobs.delete(text);
+    const first = await Promise.race([
+      chunkAt(job, 0),
+      new Promise<null>((r) => setTimeout(() => r(null), FIRST_AUDIO_TIMEOUT_MS)),
     ]);
-    if (!started && silentChunks > 0) {
-      console.warn("Kokoro produced silence, switching to the browser voice");
-      tts = null; // stop using it for the rest of the visit
-    }
-    if (!started) {
-      if (gen === generation) generation++; // drop this line's audio if it arrives later
-      console.warn("Kokoro voice too slow, using browser voice for this line");
+    if (!first) {
+      if (job.done && job.silent > 0) {
+        console.warn("Kokoro produced silence, switching to the browser voice");
+        tts = null; // stop using it for the rest of the visit
+      } else {
+        console.warn("Kokoro voice too slow, using browser voice for this line");
+      }
       return false;
     }
-    await synth;
-    await queue;
+    // Play sentence by sentence as they arrive
+    for (let i = 0, chunk: AudioBuffer | null = first; chunk && gen === generation; chunk = await chunkAt(job, ++i)) {
+      await play(chunk, gen);
+    }
     return true; // finished, or stopped on purpose (then the line must not be repeated)
   } catch (err) {
     console.warn("Kokoro speech failed", err);
@@ -166,6 +209,7 @@ export async function speakNova(text: string): Promise<boolean> {
 
 export function stopNova() {
   generation++;
+  jobs.clear();
   playing.forEach((src) => {
     try {
       src.stop();

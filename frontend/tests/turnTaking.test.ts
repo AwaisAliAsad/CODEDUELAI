@@ -8,14 +8,16 @@ test("a thinking pause is never cut off", () => {
 });
 
 test("short or trailing answers get extra time", () => {
-  assert.ok(endOfTurnMs("polymorphism is") > 5000); // few words
-  assert.ok(endOfTurnMs("encapsulation hides the internal state of an object and") > 5000); // trails on "and"
-  assert.ok(endOfTurnMs("a deadlock happens when two transactions wait for each other um") > 5000);
+  const complete = endOfTurnMs("inheritance lets a class reuse the fields and methods of a parent class");
+  assert.ok(endOfTurnMs("polymorphism is") > complete); // few words
+  assert.ok(endOfTurnMs("encapsulation hides the internal state of an object and") > complete); // trails on "and"
+  assert.ok(endOfTurnMs("a deadlock happens when two transactions wait for each other um") > complete);
 });
 
 test("a complete answer and a quick command are answered promptly", () => {
-  assert.equal(endOfTurnMs("inheritance lets a class reuse the fields and methods of a parent class"), 3500);
-  assert.ok(endOfTurnMs("can you repeat that please") < 2500);
-  assert.ok(endOfTurnMs("skip") < 2500);
-  assert.ok(endOfTurnMs("I don't know") < 2500);
+  assert.ok(endOfTurnMs("inheritance lets a class reuse the fields and methods of a parent class") <= 1600);
+  assert.ok(endOfTurnMs("inheritance lets a class reuse the fields and methods of a parent class", true) <= 1000);
+  assert.ok(endOfTurnMs("can you repeat that please") <= 700);
+  assert.ok(endOfTurnMs("skip") <= 700);
+  assert.ok(endOfTurnMs("I don't know") <= 700);
 });

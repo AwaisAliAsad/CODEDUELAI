@@ -30,9 +30,12 @@ test("Nova's own voice from the speakers is not mistaken for the candidate", () 
   const nova = "Okay, let's jump in. What is caching, and where can you place a cache in a web system?";
   assert.equal(isCandidateSpeech("what is caching and where can you place", nova), false);
   assert.equal(isCandidateSpeech("a cache in a web", nova), false);
-  assert.equal(isCandidateSpeech("caching stores frequently used data in memory", nova), true);
+  assert.equal(isCandidateSpeech("it stores frequently used data in memory", nova), true);
   assert.equal(isCandidateSpeech("sorry wait", nova), true);
   assert.equal(isCandidateSpeech("", nova), false);
+  // Misheard echo with a few different words is still echo
+  assert.equal(isCandidateSpeech("ok let's jump in what is cashing and where can you place the cash in a website", nova), false);
+  assert.equal(isCandidateSpeech("jump in", nova), false);
 });
 
 test("captions show only the latest words", () => {

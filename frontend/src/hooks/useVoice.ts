@@ -18,6 +18,7 @@ import { isCandidateSpeech } from "@/lib/voiceCommands";
  * the candidate calls onInterrupt, Nova stops, and their words become the answer.
  */
 
+const ECHO_TAIL_MS = 1500;
 const PREFERRED_VOICES = ["Samantha", "Google UK English Female", "Microsoft Aria", "Microsoft Jenny", "Karen", "Zira", "Google US English"];
 
 // Minimal typing for the Web Speech API (not in TypeScript's DOM lib)
@@ -56,7 +57,8 @@ export function useVoice(onAnswer: (text: string) => void, onInterrupt?: () => v
   const onInterruptRef = useRef(onInterrupt);
   onInterruptRef.current = onInterrupt;
   const speakingRef = useRef(false);
-  const novaLine = useRef(""); // what Nova is saying right now, to recognise her echo
+  const novaLine = useRef(""); // what Nova said recently, to recognise her echo
+  const guardUntil = useRef(0); // recognition lags: echo can arrive a moment after Nova stops
   const ignoreBefore = useRef(0); // recognition results before this index were heard while Nova talked
   const resultCount = useRef(0);
   const mutedRef = useRef(muted);
@@ -81,7 +83,8 @@ export function useVoice(onAnswer: (text: string) => void, onInterrupt?: () => v
 
   const setTalking = (on: boolean, text = "") => {
     speakingRef.current = on;
-    if (on) novaLine.current = text;
+    if (on) novaLine.current = `${novaLine.current} ${text}`.split(/\s+/).slice(-120).join(" ");
+    else guardUntil.current = Date.now() + ECHO_TAIL_MS;
     setSpeaking(on);
   };
 
@@ -182,9 +185,12 @@ export function useVoice(onAnswer: (text: string) => void, onInterrupt?: () => v
       }
       interimRef.current = live;
       let heard = `${finalText.current} ${live}`.trim();
-      if (speakingRef.current) {
-        // Nova is talking: only real speech from the candidate counts, and it interrupts her
+      if (speakingRef.current || Date.now() < guardUntil.current) {
+        // Nova is talking (or just was): only clear speech from the candidate counts
         if (!isCandidateSpeech(heard, novaLine.current)) return;
+      }
+      if (speakingRef.current) {
+        // ...and it interrupts her
         stopNova();
         if ("speechSynthesis" in window) window.speechSynthesis.cancel();
         setTalking(false);

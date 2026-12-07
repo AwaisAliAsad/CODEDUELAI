@@ -33,19 +33,22 @@ export function localCommand(text: string, confirming = false): LocalCommand | n
 }
 
 const words = (s: string) => s.toLowerCase().match(/[a-z0-9']+/g) ?? [];
+const stem = (w: string) => w.replace(/'s$|s$/, "").slice(0, 5); // "caching" ~ "cache", "systems" ~ "system"
 
 /**
  * Did the microphone hear the candidate, or only Nova's own voice coming out of the speakers?
- * Speech recognition picks up the speakers too, so heard words that are mostly in Nova's
- * current line are treated as echo. A command word ("stop", "wait") always counts.
+ * Speech recognition picks up the speakers too, and mishears some of Nova's words, so heard
+ * words are compared loosely with everything Nova said recently. Only clear speech of the
+ * candidate's own counts: at least 4 new words making up most of what was heard, or a short
+ * "stop" / "wait" that Nova did not say herself.
  */
-export function isCandidateSpeech(heard: string, novaLine: string): boolean {
+export function isCandidateSpeech(heard: string, novaLines: string): boolean {
   const h = words(heard);
   if (!h.length) return false;
-  const nova = new Set(words(novaLine));
-  const own = h.filter((w) => !nova.has(w));
-  if (h.length <= 3 && /\b(stop|wait|sorry|excuse me|hold on|sorry nova)\b/i.test(heard) && own.length > 0) return true;
-  return own.length >= 3 && own.length / h.length >= 0.5;
+  const nova = new Set(words(novaLines).map(stem));
+  const own = h.filter((w) => !nova.has(stem(w)) && w.length > 1);
+  if (h.length <= 3 && own.some((w) => /^(stop|wait|sorry|excuse)$/.test(w))) return true;
+  return own.length >= 4 && own.length / h.length >= 0.6;
 }
 
 /** The last few words of a line, sized for a caption bar (like call captions). */

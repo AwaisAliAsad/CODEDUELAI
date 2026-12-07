@@ -106,7 +106,9 @@ export interface QuestionResult {
   clarity: number;
 }
 
-export type IntegrityKind = "tab_switch" | "screenshot" | "copy" | "paste" | "devtools";
+export type IntegrityKind =
+  | "tab_switch" | "screenshot" | "copy" | "paste" | "devtools"
+  | "multiple_faces" | "looking_away" | "frequent_glances";
 
 export interface IntegrityEvent {
   kind: string;
@@ -156,6 +158,7 @@ export interface Rubric {
   }[];
   integrity: {
     grace_seconds: number;
+    free_gaze_warnings: number;
     cap: number;
     rules: { kind: string; label: string; penalty: number; reason: string }[];
   };

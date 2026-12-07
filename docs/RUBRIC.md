@@ -46,12 +46,17 @@ Integrity is not part of the 100 point rubric. Deductions are taken from the rub
 |---|---|---|
 | Left the interview tab or window for more than 3 seconds | 5 | Nova asks the candidate to return at once. 3 seconds is the grace period for accidental clicks. Longer means answers could be looked up. |
 | Left and came back within 3 seconds | 0 (warning only) | Logged so the report is transparent, but not punished. |
+| Another person in the camera for over 2 seconds | 5 (at most once per 15 s) | Someone else could be helping. Face-API.js counts every face in each 1 second sample. |
+| Looking away for 3 seconds (head turned, or pupils moved to the side) while still in frame | Warning the first 2 times, then 2 | Looks like reading notes, a phone or another screen. Webcam gaze tracking is not perfect, so a single glance never costs marks. |
+| 5 or more glances away within 30 seconds | Same as above (shares the 2 free warnings) | Repeated short glances are a common way to read hidden notes. |
 | Screenshot or print key | 5 | Questions must not be captured and shared. |
 | Paste into the answer box | 3 | Answers must be the candidate's own words. |
 | Copy attempt | 2 | Lower than paste: copying alone does not change the answer. |
 | Developer tools shortcut | 2 | Could be used to read the page source. |
 
 Total deduction is capped at **30 points**, so one bad moment cannot erase the whole interview. Every event appears in the report's Integrity section with its reason, time and deduction.
+
+How eye direction is measured: for each eye, the darkest pixels inside the eye landmarks (the pupil) give a left to right position. The first 8 samples where the head faces the screen set the candidate's own normal position; a shift of more than 16% of the eye width counts as eyes away. Video never leaves the browser.
 
 Limits: a web page cannot fully block an operating system screenshot tool. The site blocks the keys it can see, wipes the clipboard, hides the page for a moment and logs the attempt.
 

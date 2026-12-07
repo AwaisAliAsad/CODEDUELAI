@@ -19,11 +19,13 @@ export default function CameraTile({ videoRef, live, metrics, liveScore, compact
     ? { text: "Camera off", tone: "text-danger" }
     : !live.ready
     ? { text: "Starting camera", tone: "text-muted" }
+    : live.faceCount > 1
+    ? { text: `${live.faceCount} people detected`, tone: "text-danger" }
     : !live.faceVisible
     ? { text: "Face not visible", tone: "text-warn" }
     : live.lookingAtScreen
     ? { text: "Good eye contact", tone: "text-accent" }
-    : { text: "Look at the screen", tone: "text-warn" };
+    : { text: live.eyesAway ? "Eyes off the screen" : "Look at the screen", tone: "text-warn" };
 
   return (
     <div className="relative overflow-hidden rounded-2xl border border-line bg-surface-2">
@@ -43,7 +45,7 @@ export default function CameraTile({ videoRef, live, metrics, liveScore, compact
       )}
 
       <div className="absolute left-2 top-2 flex items-center gap-2 rounded-lg bg-black/70 px-2 py-1 backdrop-blur">
-        <span className={`h-2 w-2 rounded-full ${live.faceVisible ? "bg-accent" : "bg-warn"}`} />
+        <span className={`h-2 w-2 rounded-full ${live.faceCount > 1 ? "bg-danger" : live.faceVisible ? "bg-accent" : "bg-warn"}`} />
         <span className={`caption-3 ${status.tone}`}>{status.text}</span>
       </div>
 

@@ -57,5 +57,8 @@ class FacialMetricsIn(BaseModel):
 
 
 class IntegrityIn(BaseModel):
-    kind: Literal["tab_switch", "screenshot", "copy", "paste", "devtools"]
+    kind: Literal[
+        "tab_switch", "screenshot", "copy", "paste", "devtools",
+        "multiple_faces", "looking_away", "frequent_glances",
+    ]
     duration_ms: int = Field(default=0, ge=0, le=3_600_000)

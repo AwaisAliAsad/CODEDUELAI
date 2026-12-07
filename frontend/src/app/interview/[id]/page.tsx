@@ -26,7 +26,7 @@ import NovaAvatar, { NovaMood } from "@/components/interview/NovaAvatar";
 import CameraTile from "@/components/interview/CameraTile";
 import ChatPanel from "@/components/interview/ChatPanel";
 import { useAuth } from "@/hooks/useAuth";
-import { useFaceMonitor } from "@/hooks/useFaceMonitor";
+import { Suspicion, useFaceMonitor } from "@/hooks/useFaceMonitor";
 import { useIntegrity } from "@/hooks/useIntegrity";
 import { useVoice } from "@/hooks/useVoice";
 import { ChatMessage, ChatState, interviewApi, Session } from "@/lib/api";
@@ -50,7 +50,8 @@ export default function InterviewRoom() {
   const [ending, setEnding] = useState(false);
   const [elapsed, setElapsed] = useState(0);
 
-  const { videoRef, live, metrics, liveScore } = useFaceMonitor(true);
+  const suspicionRef = useRef<(kind: Suspicion) => void>(() => {});
+  const { videoRef, live, metrics, liveScore } = useFaceMonitor(true, (kind) => suspicionRef.current(kind));
   const busy = useRef(false);
   const started = useRef(false);
   const lastNudge = useRef(0);
@@ -178,6 +179,25 @@ export default function InterviewRoom() {
       say(`${what} is not allowed in this interview.${penalty ? ` ${penalty} points were deducted and the reason is in your report.` : ""}`, false);
     },
   });
+
+  // Anti cheating from the camera: another person, or reading from somewhere off screen
+  suspicionRef.current = async (kind: Suspicion) => {
+    if (!stateRef.current || stateRef.current.mode === "done" || ending) return;
+    let penalty = 0;
+    try {
+      penalty = (await interviewApi.integrity(id, kind)).penalty;
+    } catch {
+      /* still warn the candidate */
+    }
+    const cost = penalty ? ` ${penalty} marks were deducted and the reason is in your report.` : " This is a warning for now.";
+    const text = {
+      multiple_faces: `I can see another person in the camera. You must take this interview alone.${penalty ? cost : ""}`,
+      looking_away: `It looks like you are reading from somewhere off the screen. Please keep your eyes on the interview.${cost}`,
+      frequent_glances: `You keep glancing away from the screen. Please look at the interview while you answer.${cost}`,
+    }[kind];
+    // Speak only when it will not cut into the candidate's answer or Nova's own question
+    say(text, !busy.current && !voice.listening && !voice.speaking);
+  };
 
   async function endInterview() {
     setEnding(true);

@@ -16,7 +16,7 @@ from app.models.user import User
 from app.schemas.interview import ChatRequest, ChatTurn, FacialMetricsIn, IntegrityIn, InterviewSetupRequest, SessionOut
 from app.services import interviewer
 from app.services.report import build_report
-from app.services.rubric import integrity_penalty, public_rubric
+from app.services.rubric import GAZE_KINDS, integrity_penalty, public_rubric
 
 router = APIRouter(prefix="/api/interview", tags=["Interview"])
 
@@ -100,11 +100,14 @@ def report_integrity(session_id: int, payload: IntegrityIn, user: User = Depends
     session = _own_session(db, session_id, user)
     if session.status != "in_progress":
         return {"penalty": 0, "logged": False}
-    penalty = integrity_penalty(payload.kind, payload.duration_ms)
+    earlier_gaze = db.query(IntegrityEvent).filter(
+        IntegrityEvent.session_id == session.id, IntegrityEvent.kind.in_(GAZE_KINDS)
+    ).count()
+    penalty = integrity_penalty(payload.kind, payload.duration_ms, earlier_gaze)
     kind = "tab_return" if payload.kind == "tab_switch" and not penalty else payload.kind
     db.add(IntegrityEvent(session_id=session.id, kind=kind, duration_ms=payload.duration_ms, penalty=penalty))
     db.commit()
-    return {"penalty": penalty, "logged": True}
+    return {"penalty": penalty, "logged": True, "warning_only": penalty == 0}
 
 
 @router.post("/session/{session_id}/finish", response_model=SessionOut)

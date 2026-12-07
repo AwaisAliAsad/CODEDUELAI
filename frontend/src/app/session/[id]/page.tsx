@@ -120,6 +120,8 @@ export default function Lobby() {
               </p>
               <ul className="mt-2 flex list-disc flex-col gap-1 pl-5 caption-2 text-muted">
                 <li>Stay on this tab. If you switch away, Nova asks you to return. After 3 seconds, 5 marks are deducted.</li>
+                <li>Sit alone. Another person in the camera deducts 5 marks.</li>
+                <li>Keep your eyes on the screen. Reading from somewhere else gets a warning, then marks are deducted.</li>
                 <li>Copying, pasting and screenshots are blocked and recorded.</li>
                 <li>Every deduction and its reason is listed in your report.</li>
               </ul>

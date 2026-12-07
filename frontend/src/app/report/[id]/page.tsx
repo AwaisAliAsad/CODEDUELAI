@@ -121,7 +121,8 @@ export default function ReportPage() {
                 Integrity
               </h2>
               <p className="mt-1 caption-2 text-muted">
-                Tab switches over {rubric.integrity.grace_seconds} seconds, screenshots, copy and paste are deducted from the total (up to {rubric.integrity.cap} points).
+                Another person in the camera, tab switches over {rubric.integrity.grace_seconds} seconds, screenshots, copy and paste are deducted from the total.
+                Looking away is a warning the first {rubric.integrity.free_gaze_warnings} times. Total deduction is capped at {rubric.integrity.cap} points.
               </p>
             </div>
             <span className={`chip ${report.integrity.penalty ? "border-danger/50 text-danger" : "border-accent/50 text-accent"}`}>

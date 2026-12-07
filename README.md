@@ -11,7 +11,7 @@ Live AI mock interview platform. **Nova**, an AI interviewer character, asks que
 | M1 Auth | Sign up, log in, JWT, profile page (details, picture upload, password change), side menu |
 | M3 Interview setup | Topic (6), level (3), 1–5 questions, lobby with camera/mic/speaker check |
 | M4 AI interviewer | Nova as an animated AI orb that reacts while speaking, listening and thinking, with a natural neural voice (Kokoro, runs in the browser), speech to text (hands free), follow ups that first tell the candidate which concept was weak, hints, repeat, skip, camera nudges |
-| M4 Integrity | Tab switch detection (Nova asks you to return, 5 marks after 3 s), copy, paste, right click and screenshot keys blocked and logged, deductions with reasons in the report |
+| M4 Integrity | Camera: another person in frame deducts marks, looking away or repeated glances get Nova warnings then deductions. Tab switch detection (Nova asks you to return, 5 marks after 3 s), copy, paste, right click and screenshot keys blocked and logged, deductions with reasons in the report |
 | M4 Behaviour | Face-API.js in the browser: presence, eye contact (landmarks), composure. Video never uploaded |
 | M5 Evaluation | RAG similarity, concept coverage (keyword + semantic), communication clarity |
 | M5 Rubric | 6 criteria, 4 level BARS scale, documented in `docs/RUBRIC.md` |

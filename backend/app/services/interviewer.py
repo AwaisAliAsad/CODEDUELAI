@@ -13,7 +13,6 @@ model (services/llm.py) so Nova does not repeat the same fixed lines.
 Questions and follow ups are always spoken word for word from the knowledge base.
 """
 
-import random
 import re
 from typing import Dict, List
 
@@ -23,32 +22,18 @@ from app.models.evaluation import AnswerEvaluation
 from app.models.interview import InterviewSession
 from app.models.question import Question
 from app.models.user import User
-from app.services import evaluator, llm, rag
+from app.services import phrases, evaluator, llm, rag
 from app.services.integrity import answer_check, service as integrity
 
 INTERVIEWER = {"name": "Nova", "role": "Senior Software Engineer"}
 MAX_FOLLOWUPS = 2
 
 INTENTS = {
+    "wait": r"^(?:(?:um+|uh+|hmm+|ok(?:ay)?|so|sorry)[ ,.]*)*(?:let me think|give me a (?:second|sec|moment|minute)|one (?:second|sec|moment|minute)|hold on|wait|just a (?:second|sec|moment)|let me see)\W*$",
     "repeat": r"\b(repeat|say (that|it) again|again please|pardon|didn'?t (get|hear)|come again)\b",
     "hint": r"\b(hint|clue|help me|give me a tip)\b",
     "skip": r"\b(skip|pass|next question|no idea|i don'?t know|not sure|dont know|i have no clue)\b",
 }
-
-PRAISE = ["That's a solid answer.", "Nice, that's what I was looking for.", "Good explanation.", "Great, that covers it well."]
-PARTIAL = ["Okay, you're on the right track.", "Good start.", "Alright, that's partly there.", "Okay, I see where you're going."]
-WEAK = ["Hmm, I think a few key ideas are missing.", "Okay, let's dig a little deeper.", "I see. Let me push on that a bit."]
-GREETINGS = [
-    "Hi {name}, I'm {nova}, a {role} here at CodeDuel. Nice to meet you.",
-    "Hello {name}, good to see you. I'm {nova}, a {role} at CodeDuel.",
-    "Hey {name}, thanks for joining. I'm {nova}, and I'm a {role} here at CodeDuel.",
-]
-CLOSINGS = [
-    "That was the last question. Thanks {name}, you did well to get through all of it.",
-    "And that's the end of the interview. Thank you {name}, I enjoyed talking with you.",
-    "That wraps it up, {name}. Thanks for walking me through your thinking today.",
-]
-TRANSITIONS = ["Let's move on.", "Alright, next one.", "Okay, moving to the next question.", "Let's keep going."]
 
 
 # ---------------------------------------------------------------- helpers
@@ -59,10 +44,23 @@ def _questions(db: Session, session: InterviewSession) -> List[Question]:
     return [by_id[i] for i in session.question_ids if i in by_id]
 
 
+def _p(session: InterviewSession, key: str, **fmt) -> str:
+    """A fresh variant of one of Nova's lines (never repeated within an interview while others remain)."""
+    if getattr(session, "_nova_used", None) is None:
+        session._nova_used = phrases.used_tags(session.transcript)
+    text, tag = phrases.pick(key, session._nova_used, **fmt)
+    session._nova_used.append(tag)
+    session._nova_pending = [*getattr(session, "_nova_pending", []), tag]
+    return text
+
+
 def _say(session: InterviewSession, out: List[Dict], speaker: str, text: str, kind: str, concept: str = None) -> None:
     msg = {"speaker": speaker, "text": text, "kind": kind}
     if concept:
         msg["concept"] = concept
+    if speaker == "AI" and getattr(session, "_nova_pending", None):
+        msg["t"] = session._nova_pending  # which variants were used, so they are not repeated
+        session._nova_pending = []
     out.append(msg)
     session.transcript = [*(session.transcript or []), msg]  # reassign so SQLAlchemy saves the JSON
 
@@ -135,21 +133,28 @@ def _state(session: InterviewSession, questions: List[Question], mode: str, prom
 def _ask_question(session: InterviewSession, questions: List[Question], out: List[Dict], first: bool = False) -> Dict:
     q = questions[session.current_index]
     number = session.current_index + 1
-    lead = "Here's the first one." if first else f"Question {number} of {len(questions)}."
+    if first:
+        lead = _p(session, "first_lead")
+    elif number == len(questions):
+        lead = _p(session, "last_lead")
+    else:
+        lead = _p(session, "next_lead", number=number, ordinal=phrases.ordinal(number))
     _say(session, out, "AI", f"{lead} {q.prompt}", "question")
     return _state(session, questions, "answering", q.prompt)
 
 
-def _next_or_finish(session: InterviewSession, questions: List[Question], out: List[Dict], user: User) -> Dict:
+def _next_or_finish(session: InterviewSession, questions: List[Question], out: List[Dict], user: User, reaction: str = "") -> Dict:
+    """Nova's reaction and the next question (or the closing), as a person would say it: two turns, not four."""
     session.current_index += 1
     session.followup_count = 0
     if session.current_index >= len(questions):
         session.current_index = len(questions)
         first = user.full_name.split()[0]
-        closing = random.choice(CLOSINGS).format(name=first)
-        _say(session, out, "AI", f"{closing} Click End interview whenever you're ready and I'll prepare your report.", "closing")
+        closing = f"{_p(session, 'closing', name=first)} {_p(session, 'closing_tail')}"
+        _say(session, out, "AI", f"{reaction} {closing}".strip(), "closing")
         return _state(session, questions, "done")
-    _say(session, out, "AI", llm.phrase(random.choice(TRANSITIONS), context="Moving to the next interview question."), "transition")
+    if reaction:
+        _say(session, out, "AI", reaction, "ack")
     return _ask_question(session, questions, out)
 
 
@@ -165,7 +170,8 @@ def start(db: Session, session: InterviewSession, user: User) -> Dict:
         if session.current_index >= len(questions):
             return {"messages": session.transcript, "state": _state(session, questions, "done")}
         q = questions[session.current_index]
-        _say(session, out, "AI", f"Welcome back {first_name}. We were on question {session.current_index + 1}. {q.prompt}", "question")
+        back = _p(session, "welcome_back", name=first_name, number=session.current_index + 1)
+        _say(session, out, "AI", f"{back} {q.prompt}", "question")
         db.commit()
         return {"messages": session.transcript, "state": _state(session, questions, "answering", q.prompt)}
 
@@ -173,14 +179,9 @@ def start(db: Session, session: InterviewSession, user: User) -> Dict:
     session.current_index = 0
     session.followup_count = 0
     session.transcript = []
-    # Greeting and closing carry names and roles, so they use varied templates (the small model can drift on those)
-    hello = random.choice(GREETINGS).format(name=first_name, nova=INTERVIEWER["name"], role=INTERVIEWER["role"].lower())
-    _say(
-        session, out, "AI",
-        f"{hello} Today we'll go through {len(questions)} {session.topic} questions at {session.difficulty.lower()} level. "
-        "Think out loud, take your time, and if you get stuck just ask me for a hint or to repeat the question.",
-        "greeting",
-    )
+    hello = _p(session, "greeting", name=first_name, nova=INTERVIEWER["name"], role=INTERVIEWER["role"].lower())
+    intro = _p(session, "intro", count=len(questions), topic=session.topic, level=session.difficulty.lower())
+    _say(session, out, "AI", f"{hello} {intro}", "greeting")
     state = _ask_question(session, questions, out, first=True)
     db.commit()
     return {"messages": out, "state": state}
@@ -202,10 +203,16 @@ def reply(db: Session, session: InterviewSession, user: User, message: str) -> D
     _say(session, out, "You", message, "answer")
     intent = _intent(message)
 
+    # --- "Let me think": give the candidate time, like a person would
+    if intent == "wait":
+        _say(session, out, "AI", _p(session, "wait"), "ack")
+        db.commit()
+        return {"messages": out, "state": _state(session, questions, mode, _current_prompt(session, q)), "evaluation": None}
+
     # --- Repeat the current question
     if intent == "repeat":
         last_prompt = _current_prompt(session, q)
-        _say(session, out, "AI", f"Sure, here it is again. {last_prompt}", "repeat")
+        _say(session, out, "AI", f"{_p(session, 'repeat')} {last_prompt}", "repeat")
         db.commit()
         return {"messages": out, "state": _state(session, questions, mode, last_prompt), "evaluation": None}
 
@@ -215,7 +222,7 @@ def reply(db: Session, session: InterviewSession, user: User, message: str) -> D
     if intent == "hint":
         hits = rag.retrieve(q.prompt, q.topic, "followup", concepts=missing, k=1)
         concept = hits[0]["concept"] if hits else q.concept_names[0]
-        _say(session, out, "AI", f"Here's a hint: think about {concept}. How does it connect to the question?", "hint")
+        _say(session, out, "AI", _p(session, "hint", concept=concept), "hint")
         db.commit()
         return {"messages": out, "state": _state(session, questions, mode, _current_prompt(session, q)), "evaluation": None}
 
@@ -227,10 +234,9 @@ def reply(db: Session, session: InterviewSession, user: User, message: str) -> D
         if verify:
             _verify_result(db, session, q, verify, message, skipped=True)
         notes = rag.retrieve(_current_prompt(session, q), q.topic, "note", concepts=missing, k=1)
-        teach = f" Quick pointer for later: {notes[0]['text']}" if notes else ""
-        comfort = llm.phrase("No problem, that one is tricky.", context="The candidate skipped a question.")
-        _say(session, out, "AI", f"{comfort}{teach}", "ack")
-        state = _next_or_finish(session, questions, out, user)
+        teach = f" {_p(session, 'teach', note=notes[0]['text'])}" if notes else ""
+        comfort = llm.phrase(_p(session, "skip_comfort"), context="The candidate skipped a question.")
+        state = _next_or_finish(session, questions, out, user, reaction=f"{comfort}{teach}")
         db.commit()
         return {"messages": out, "state": state, "evaluation": None}
 
@@ -242,23 +248,18 @@ def reply(db: Session, session: InterviewSession, user: User, message: str) -> D
     if verify:
         # Answer to the verification question: check it, react neutrally, move on
         _verify_result(db, session, q, verify, message, skipped=False)
-        _say(session, out, "AI", llm.phrase("Thanks, that helps me understand your reasoning.", context="After a verification question."), "ack")
-        state = _next_or_finish(session, questions, out, user)
+        state = _next_or_finish(session, questions, out, user, reaction=_p(session, "verify_ack"))
         db.commit()
         return {"messages": out, "state": state, "evaluation": scores}
     covered_now = _covered_so_far(db, session, q)
     still_missing = [c for c in q.concept_names if c not in covered_now]
     quality = 0.6 * scores["concept_score"] + 0.4 * scores["similarity_score"]
 
-    if quality >= 70:
-        ack = random.choice(PRAISE)
-        if scores["covered_concepts"]:
-            ack += f" I liked how you brought in {_join(scores['covered_concepts'][:2])}."
-    elif quality >= 40:
-        ack = random.choice(PARTIAL)
-    else:
-        ack = random.choice(WEAK)
-    ack = llm.phrase(ack, context=f"Reacting to the candidate's answer. Answer quality: {round(quality)} out of 100.")
+    first_name = user.full_name.split()[0]
+    level = "praise" if quality >= 70 else "partial" if quality >= 40 else "weak"
+    ack = llm.phrase(_p(session, level, name=first_name), context=f"Reacting to the candidate's answer. Answer quality: {round(quality)} out of 100.")
+    if level == "praise" and scores["covered_concepts"]:
+        ack += " " + _p(session, "praise_detail", concepts=_join(scores["covered_concepts"][:2]))
 
     # Ask a follow up on a missed concept (retrieved from the knowledge base)
     if still_missing and session.followup_count < MAX_FOLLOWUPS:
@@ -268,14 +269,8 @@ def reply(db: Session, session: InterviewSession, user: User, message: str) -> D
         if hit:
             session.followup_count += 1
             weak = hit["concept"]
-            _say(session, out, "AI", ack, "ack")
-            # Tell the candidate exactly which concept was weak and why the follow up is coming
-            _say(
-                session, out, "AI",
-                f"One thing I noticed: your answer didn't really cover {weak}, and that's a key part of this question. "
-                f"So my follow up is about {weak}.",
-                "weak_concept", concept=weak,
-            )
+            # Reaction and the concept that was missing in one natural turn, then the follow up
+            _say(session, out, "AI", f"{ack} {_p(session, 'weak_bridge', concept=weak)}", "weak_concept", concept=weak)
             _say(session, out, "AI", hit["text"], "followup", concept=weak)
             db.commit()
             return {"messages": out, "state": _state(session, questions, "followup", hit["text"]), "evaluation": scores}
@@ -286,16 +281,11 @@ def reply(db: Session, session: InterviewSession, user: User, message: str) -> D
         if hit:
             session.followup_count = MAX_FOLLOWUPS  # no further follow ups on this question
             _say(session, out, "AI", ack, "ack")
-            _say(
-                session, out, "AI",
-                f"You covered {hit['concept']} well. So I can understand your reasoning, one quick question on it. {hit['text']}",
-                "verify", concept=hit["concept"],
-            )
+            _say(session, out, "AI", f"{_p(session, 'verify', concept=hit['concept'])} {hit['text']}", "verify", concept=hit["concept"])
             db.commit()
             return {"messages": out, "state": _state(session, questions, "followup", hit["text"]), "evaluation": scores}
 
-    _say(session, out, "AI", ack, "ack")
-    state = _next_or_finish(session, questions, out, user)
+    state = _next_or_finish(session, questions, out, user, reaction=ack)
     db.commit()
     return {"messages": out, "state": state, "evaluation": scores}
 

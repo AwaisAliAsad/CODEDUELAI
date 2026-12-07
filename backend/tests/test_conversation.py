@@ -1,0 +1,56 @@
+"""Nova should sound like a person: varied lines, no repeats, time to think."""
+
+from app.services import phrases
+from app.services.interviewer import _intent
+
+
+def test_pick_never_repeats_until_pool_is_used_up():
+    used = []
+    pool = phrases.POOLS["praise"]
+    seen = []
+    for _ in range(len(pool)):
+        text, tag = phrases.pick("praise", used, name="Sara")
+        used.append(tag)
+        seen.append(tag)
+    assert len(set(seen)) == len(pool)
+    # Next pick reuses the one used longest ago
+    _, tag = phrases.pick("praise", used, name="Sara")
+    assert tag == seen[0]
+
+
+def test_every_template_formats():
+    fmt = dict(name="Sara", nova="Nova", role="engineer", count=3, topic="DBMS", level="easy", number=2,
+               ordinal="second", concepts="indexes", concept="indexes", note="An index speeds up reads.")
+    for key, pool in phrases.POOLS.items():
+        for i in range(len(pool)):
+            text, _ = phrases.pick(key, [f"{key}:{j}" for j in range(len(pool)) if j != i], **fmt)
+            assert "{" not in text, (key, text)
+
+
+def test_thinking_out_loud_is_not_an_answer():
+    assert _intent("let me think") == "wait"
+    assert _intent("um, one second") == "wait"
+    assert _intent("hold on") == "wait"
+    assert _intent("wait, a deadlock is when two transactions each hold a lock the other needs") == "answer"
+
+
+def test_full_interview_has_no_repeated_lines(client, candidate):
+    sid = client.post("/api/interview/setup", headers=candidate, json={"topic": "OOP", "difficulty": "Easy", "question_count": 3}).json()["session_id"]
+    client.post(f"/api/interview/session/{sid}/consent", headers=candidate,
+                json={"mode": "full", "camera": True, "microphone": True, "browser_monitoring": True})
+    turn = client.post(f"/api/interview/session/{sid}/start", headers=candidate).json()
+    assert len(turn["messages"]) == 2  # greeting, then the first question
+    ai = [m["text"] for m in turn["messages"]]
+    answers = ["let me think", "I am not sure, can you repeat the question", "give me a hint",
+               "it is about classes and objects", "skip", "objects bundle data and behaviour", "i don't know", "pass", "skip"]
+    for a in answers:
+        turn = client.post(f"/api/interview/session/{sid}/chat", headers=candidate, json={"message": a}).json()
+        new = [m for m in turn["messages"] if m["speaker"] == "AI"]
+        assert 1 <= len(new) <= 2, [m["text"] for m in new]  # never a burst of short messages
+        ai += [m["text"] for m in new]
+        if turn["state"]["mode"] == "done":
+            break
+    assert turn["state"]["mode"] == "done"
+    # Glue lines never repeat (question text itself may be repeated on request)
+    glue = [t for t in ai if "?" not in t]
+    assert len(glue) == len(set(glue)), glue

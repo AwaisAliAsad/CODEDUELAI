@@ -3,16 +3,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { loadVoice, speakNova, stopNova, voiceReady } from "@/lib/nova";
+import { endOfTurnMs } from "@/lib/turnTaking";
 
 /**
  * Voice for the live interview.
  *   speak()  Nova talks with the Kokoro neural voice (lib/nova.ts).
  *            Until that voice has loaded, the browser's text to speech is used.
  *   listen() the candidate talks; we show live words and send the answer
- *            automatically after a short pause (like a real conversation)
+ *            automatically once they have clearly finished (see endOfTurnMs)
  */
 
-const SILENCE_MS = 2600;
 const PREFERRED_VOICES = ["Samantha", "Google UK English Female", "Microsoft Aria", "Microsoft Jenny", "Karen", "Zira", "Google US English"];
 
 // Minimal typing for the Web Speech API (not in TypeScript's DOM lib)
@@ -152,9 +152,10 @@ export function useVoice(onAnswer: (text: string) => void) {
         else live += r[0].transcript;
       }
       interimRef.current = live;
-      setInterim(`${finalText.current} ${live}`.trim());
+      const heard = `${finalText.current} ${live}`.trim();
+      setInterim(heard);
       if (silenceTimer.current) clearTimeout(silenceTimer.current);
-      silenceTimer.current = setTimeout(deliver, SILENCE_MS);
+      silenceTimer.current = setTimeout(deliver, endOfTurnMs(heard));
     };
     rec.onerror = (e) => {
       if (e.error === "not-allowed") {
@@ -165,6 +166,11 @@ export function useVoice(onAnswer: (text: string) => void) {
     };
     // Chrome ends recognition on its own after a while; restart while we still want to listen
     rec.onend = () => {
+      // Words still in progress when Chrome stopped would be lost on restart: keep them
+      if (interimRef.current) {
+        finalText.current = `${finalText.current} ${interimRef.current}`.trim();
+        interimRef.current = "";
+      }
       if (wantListening.current) {
         try {
           rec.start();

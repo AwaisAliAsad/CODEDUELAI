@@ -181,7 +181,7 @@ def start(db: Session, session: InterviewSession, user: User) -> Dict:
     session.followup_count = 0
     session.transcript = []
     hello = _p(session, "greeting", name=first_name, nova=INTERVIEWER["name"], role=INTERVIEWER["role"].lower())
-    intro = _p(session, "intro", count=len(questions), qword="question" if len(questions) == 1 else "questions",
+    intro = _p(session, "intro_one" if len(questions) == 1 else "intro", count=len(questions), qword="questions",
                topic=session.topic, level=session.difficulty.lower())
     _say(session, out, "AI", f"{hello} {intro}", "greeting")
     state = _ask_question(session, questions, out, first=True)

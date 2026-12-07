@@ -26,6 +26,7 @@ from app.services.rubric import public_rubric
 router = APIRouter(prefix="/api/interview", tags=["Interview"])
 
 DIFFICULTY_ORDER = ["Easy", "Medium", "Hard"]
+REPEAT_PENALTY = 1.5  # in difficulty levels
 
 
 def _to_out(s: InterviewSession) -> SessionOut:
@@ -53,11 +54,17 @@ def _own_session(db: Session, session_id: int, user: User) -> InterviewSession:
 
 @router.post("/setup", response_model=SessionOut, status_code=status.HTTP_201_CREATED)
 def create_session(payload: InterviewSetupRequest, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """Pick questions of the chosen topic, closest difficulty first, in random order."""
+    """Pick questions of the chosen topic: ones this candidate has not had yet, closest difficulty first."""
     pool = db.query(Question).filter(Question.topic == payload.topic).all()
     target = DIFFICULTY_ORDER.index(payload.difficulty)
+    seen: dict = {}
+    for (ids,) in db.query(InterviewSession.question_ids).filter_by(user_id=user.id).all():
+        for qid in ids or []:
+            seen[qid] = seen.get(qid, 0) + 1
     random.shuffle(pool)
-    pool.sort(key=lambda q: abs(DIFFICULTY_ORDER.index(q.difficulty) - target))
+    # An unseen question one level away beats repeating one at the chosen level; two levels away does not
+    pool.sort(key=lambda q: (abs(DIFFICULTY_ORDER.index(q.difficulty) - target) + (REPEAT_PENALTY if seen.get(q.id) else 0),
+                             seen.get(q.id, 0)))
     chosen = [q.id for q in pool[: payload.question_count]]
 
     session = InterviewSession(

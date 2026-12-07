@@ -95,3 +95,24 @@ def test_complaint_gets_an_apology_and_moves_on(client, candidate):
     ai = [m["text"] for m in turn["messages"] if m["speaker"] == "AI"]
     assert ai[0] in [t for t in phrases.POOLS["apology"]]
     assert turn["state"]["question_index"] == 1
+
+
+def test_new_interviews_avoid_questions_already_asked(client, candidate):
+    seen = []
+    for _ in range(3):  # the bank has 3 Easy questions per topic
+        s = client.post("/api/interview/setup", headers=candidate,
+                        json={"topic": "System Design", "difficulty": "Easy", "question_count": 1}).json()
+        start = client.post(f"/api/interview/session/{s['session_id']}/consent", headers=candidate,
+                            json={"mode": "full", "camera": True, "microphone": True, "browser_monitoring": True})
+        turn = client.post(f"/api/interview/session/{s['session_id']}/start", headers=candidate).json()
+        seen.append(turn["state"]["question_id"])
+    assert len(set(seen)) == 3, seen
+
+
+def test_one_question_interview_reads_naturally(client, candidate):
+    sid = client.post("/api/interview/setup", headers=candidate,
+                      json={"topic": "OS", "difficulty": "Easy", "question_count": 1}).json()["session_id"]
+    client.post(f"/api/interview/session/{sid}/consent", headers=candidate,
+                json={"mode": "full", "camera": True, "microphone": True, "browser_monitoring": True})
+    hello = client.post(f"/api/interview/session/{sid}/start", headers=candidate).json()["messages"][0]["text"]
+    assert "one OS question" in hello and "each one" not in hello

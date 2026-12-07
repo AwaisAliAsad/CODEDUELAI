@@ -25,6 +25,11 @@ POOLS: Dict[str, Sequence[str]] = {
         "The plan is simple: {count} {topic} {qword}, {level} level. I care more about how you think than about perfect wording, so talk me through it. You can ask for a hint any time.",
         "I've got {count} {topic} {qword} for you, pitched at {level} level. Take your time with each one, and feel free to ask me to repeat something or give you a nudge.",
     ],
+    "intro_one": [
+        "We'll go through one {topic} question today, at {level} level. Think out loud, there's no rush, and if anything is unclear just ask me to repeat it or for a hint.",
+        "The plan is simple: one {topic} question, {level} level. I care more about how you think than about perfect wording, so talk me through it. You can ask for a hint any time.",
+        "I've got one {topic} question for you, pitched at {level} level. Take your time, and feel free to ask me to repeat it or give you a nudge.",
+    ],
     "first_lead": [
         "Let's start.",
         "Okay, let's jump in.",
@@ -171,11 +176,11 @@ POOLS: Dict[str, Sequence[str]] = {
         "Good to have you back, {name}. Back to question {number}.",
     ],
     "closing": [
-        "That was the last question. Thanks {name}, you did well to get through all of it.",
-        "And that's the end of the interview. Thank you {name}, I enjoyed talking with you.",
-        "That wraps it up, {name}. Thanks for walking me through your thinking today.",
-        "That's everything from me, {name}. Thanks for your time, that was a good conversation.",
-        "We're done, {name}. Thank you, I appreciated how you talked through your answers.",
+        "That was the last question. Thanks for your time, {name}.",
+        "And that's the end of the interview. Thank you, {name}.",
+        "That wraps it up, {name}. Thanks for talking with me today.",
+        "That's everything from me, {name}. Thanks for your time.",
+        "We're done, {name}. Thank you for taking the interview.",
     ],
     "closing_tail": [
         "Click End interview whenever you're ready and I'll prepare your report.",

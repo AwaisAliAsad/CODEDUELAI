@@ -16,7 +16,10 @@ let tts: any = null;
 let audioCtx: AudioContext | null = null;
 let ttsPromise: Promise<any> | null = null;
 let playing: AudioBufferSourceNode[] = [];
-let stopped = false;
+let generation = 0; // bumped on every new line and on stop, so late audio from an old line is dropped
+
+/** If Kokoro has not produced audio by then, the browser voice is used instead. */
+const FIRST_AUDIO_TIMEOUT_MS = 5000;
 
 /** Load the Kokoro voice once per visit (about 90 to 160 MB, cached by the browser). */
 export function loadVoice(): Promise<any> {
@@ -33,10 +36,13 @@ export function loadVoice(): Promise<any> {
         dtypeWasm: "q8",
         workerModule: `${HEADTTS_BASE}/modules/worker-tts.mjs`,
         dictionaryURL: `${HEADTTS_BASE}/dictionaries/`,
+        voiceURL: `${window.location.origin}/voices`, // served by this app (public/voices), not fetched from Hugging Face
         audioCtx,
       });
       await instance.connect();
       instance.setup({ voice: VOICE, language: "en-us", speed: 1, audioEncoding: "wav" });
+      // Warm up: the first synthesis compiles the model and is slow, so do it before Nova needs to talk
+      await instance.synthesize({ input: "Hi." }, () => undefined).catch(() => undefined);
       tts = instance;
       return instance;
     } catch (err) {
@@ -51,9 +57,9 @@ export function loadVoice(): Promise<any> {
 export const voiceReady = () => tts !== null && audioCtx !== null;
 
 /** Play one decoded audio chunk and wait until it ends. */
-function play(buffer: AudioBuffer): Promise<void> {
+function play(buffer: AudioBuffer, gen: number): Promise<void> {
   return new Promise((resolve) => {
-    if (!audioCtx || stopped) return resolve();
+    if (!audioCtx || gen !== generation) return resolve();
     const src = audioCtx.createBufferSource();
     src.buffer = buffer;
     src.connect(audioCtx.destination);
@@ -68,21 +74,39 @@ function play(buffer: AudioBuffer): Promise<void> {
 
 /**
  * Speak with the Kokoro voice. Resolves when Nova has finished talking.
- * Returns false if the voice is not ready, so the caller can use the browser voice.
+ * Returns false if the voice is not ready, fails, or is too slow to start,
+ * so the caller can use the browser voice instead.
  */
 export async function speakNova(text: string): Promise<boolean> {
   if (!voiceReady()) return false;
-  stopped = false;
+  const gen = ++generation;
   try {
-    if (audioCtx!.state === "suspended") await audioCtx!.resume();
+    if (audioCtx!.state === "suspended") await audioCtx!.resume().catch(() => undefined);
+    if (audioCtx!.state !== "running") return false; // the browser blocked audio (no click on this page yet)
+
     // Sentences arrive one by one; play each as soon as it is ready
     let queue = Promise.resolve();
-    await tts.synthesize({ input: text }, (message: any) => {
+    let gotAudio!: () => void;
+    const firstAudio = new Promise<void>((r) => (gotAudio = r));
+    const synth = tts.synthesize({ input: text }, (message: any) => {
       const audio = message?.type === "audio" ? message.data?.audio : null;
-      if (audio) queue = queue.then(() => play(audio));
+      if (audio && gen === generation) {
+        gotAudio();
+        queue = queue.then(() => play(audio, gen));
+      }
     });
+    const started = await Promise.race([
+      firstAudio.then(() => true),
+      new Promise<boolean>((r) => setTimeout(() => r(false), FIRST_AUDIO_TIMEOUT_MS)),
+    ]);
+    if (!started) {
+      if (gen === generation) generation++; // drop this line's audio if it arrives later
+      console.warn("Kokoro voice too slow, using browser voice for this line");
+      return false;
+    }
+    await synth;
     await queue;
-    return true;
+    return true; // finished, or stopped on purpose (then the line must not be repeated)
   } catch (err) {
     console.warn("Kokoro speech failed", err);
     return false;
@@ -90,7 +114,7 @@ export async function speakNova(text: string): Promise<boolean> {
 }
 
 export function stopNova() {
-  stopped = true;
+  generation++;
   playing.forEach((src) => {
     try {
       src.stop();

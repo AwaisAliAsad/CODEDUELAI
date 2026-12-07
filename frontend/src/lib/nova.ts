@@ -21,6 +21,26 @@ let generation = 0; // bumped on every new line and on stop, so late audio from 
 /** If Kokoro has not produced audio by then, the browser voice is used instead. */
 const FIRST_AUDIO_TIMEOUT_MS = 5000;
 
+/** Loudest sample in a clip. Some GPU and driver combinations make Kokoro output pure silence. */
+export function peakLevel(buffer: AudioBuffer): number {
+  const data = buffer.getChannelData(0);
+  let peak = 0;
+  for (let i = 0; i < data.length; i++) {
+    const v = Math.abs(data[i]);
+    if (v > peak) peak = v;
+  }
+  return peak;
+}
+const SILENT_PEAK = 0.01;
+const SETUP_KEY = "codeduel-nova-voice-setup";
+
+/** Setups tried in order until one produces audible speech. */
+const SETUPS = [
+  { name: "gpu, local voice", endpoints: ["webgpu"], local: true },
+  { name: "cpu, local voice", endpoints: ["wasm"], local: true },
+  { name: "cpu, hosted voice", endpoints: ["wasm"], local: false },
+];
+
 /** Load the Kokoro voice once per visit (about 90 to 160 MB, cached by the browser). */
 export function loadVoice(): Promise<any> {
   if (ttsPromise) return ttsPromise;
@@ -28,23 +48,44 @@ export function loadVoice(): Promise<any> {
     try {
       audioCtx = new AudioContext();
       const { HeadTTS } = await import(/* webpackIgnore: true */ HEADTTS_URL);
-      const instance = new HeadTTS({
-        endpoints: ["webgpu", "wasm"],
-        languages: ["en-us"],
-        voices: [VOICE],
-        dtypeWebgpu: "fp16",
-        dtypeWasm: "q8",
-        workerModule: `${HEADTTS_BASE}/modules/worker-tts.mjs`,
-        dictionaryURL: `${HEADTTS_BASE}/dictionaries/`,
-        voiceURL: `${window.location.origin}/voices`, // served by this app (public/voices), not fetched from Hugging Face
-        audioCtx,
-      });
-      await instance.connect();
-      instance.setup({ voice: VOICE, language: "en-us", speed: 1, audioEncoding: "wav" });
-      // Warm up: the first synthesis compiles the model and is slow, so do it before Nova needs to talk
-      await instance.synthesize({ input: "Hi." }, () => undefined).catch(() => undefined);
-      tts = instance;
-      return instance;
+      // Start from the setup that worked last time on this device
+      const saved = Number(localStorage.getItem(SETUP_KEY) ?? 0);
+      const order = [...SETUPS.slice(saved), ...SETUPS.slice(0, saved)];
+      for (const setup of order) {
+        try {
+          const instance = new HeadTTS({
+            endpoints: setup.endpoints,
+            languages: ["en-us"],
+            voices: [VOICE],
+            dtypeWebgpu: "fp16",
+            dtypeWasm: "q8",
+            workerModule: `${HEADTTS_BASE}/modules/worker-tts.mjs`,
+            dictionaryURL: `${HEADTTS_BASE}/dictionaries/`,
+            // Voice file served by this app (public/voices); the last setup uses the library's own source
+            ...(setup.local ? { voiceURL: `${window.location.origin}/voices` } : {}),
+            audioCtx,
+          });
+          await instance.connect();
+          instance.setup({ voice: VOICE, language: "en-us", speed: 1, audioEncoding: "wav" });
+          // Warm up (the first synthesis is slow) and make sure the output is not silent
+          let peak = 0;
+          await instance.synthesize({ input: "Hello there." }, (m: any) => {
+            const audio = m?.type === "audio" ? m.data?.audio : null;
+            if (audio) peak = Math.max(peak, peakLevel(audio));
+          });
+          if (peak >= SILENT_PEAK) {
+            localStorage.setItem(SETUP_KEY, String(SETUPS.indexOf(setup)));
+            tts = instance;
+            return instance;
+          }
+          console.warn(`Kokoro produced silence (${setup.name}), trying the next setup`);
+          instance.close?.();
+        } catch (err) {
+          console.warn(`Kokoro setup failed (${setup.name})`, err);
+        }
+      }
+      console.warn("Kokoro voice not usable on this device, using browser voice");
+      return null;
     } catch (err) {
       console.warn("Kokoro voice not available, using browser voice", err);
       ttsPromise = null;
@@ -86,19 +127,29 @@ export async function speakNova(text: string): Promise<boolean> {
 
     // Sentences arrive one by one; play each as soon as it is ready
     let queue = Promise.resolve();
+    let silentChunks = 0;
     let gotAudio!: () => void;
     const firstAudio = new Promise<void>((r) => (gotAudio = r));
     const synth = tts.synthesize({ input: text }, (message: any) => {
       const audio = message?.type === "audio" ? message.data?.audio : null;
       if (audio && gen === generation) {
+        if (peakLevel(audio) < SILENT_PEAK) {
+          silentChunks++;
+          return; // never play silence; if the whole line is silent the browser voice takes over
+        }
         gotAudio();
         queue = queue.then(() => play(audio, gen));
       }
     });
     const started = await Promise.race([
       firstAudio.then(() => true),
+      synth.then(() => false), // finished with nothing audible
       new Promise<boolean>((r) => setTimeout(() => r(false), FIRST_AUDIO_TIMEOUT_MS)),
     ]);
+    if (!started && silentChunks > 0) {
+      console.warn("Kokoro produced silence, switching to the browser voice");
+      tts = null; // stop using it for the rest of the visit
+    }
     if (!started) {
       if (gen === generation) generation++; // drop this line's audio if it arrives later
       console.warn("Kokoro voice too slow, using browser voice for this line");

@@ -44,7 +44,9 @@ export const FACE_RULES = {
   missingMs: 5000,
   multiFaceMs: 2000,
   lookAwayMs: 3000,
-  glanceLimit: 5,
+  glanceLimit: 6,
+  /** A glance counts only if the eyes stay off the screen this long: eye tracking flickers frame to frame. */
+  glanceMinMs: 800,
   glanceWindowMs: 30_000,
   cooldownMs: 15_000,
 };
@@ -56,7 +58,7 @@ export class FaceRules {
   multiSince: number | null = null;
   awaySince: number | null = null;
   awayReported = false;
-  wasAway = false;
+  glanceCounted = false;
   glances: number[] = [];
 
   update(s: FaceSample): DetectorEvent[] {
@@ -98,7 +100,8 @@ export class FaceRules {
         this.awayReported = true;
         out.push({ type: "LOOKING_AWAY", confidence: 0.55, durationMs: s.t - this.awaySince });
       }
-      if (!this.wasAway) {
+      if (!this.glanceCounted && s.t - this.awaySince >= FACE_RULES.glanceMinMs) {
+        this.glanceCounted = true;
         this.glances = [...this.glances.filter((g) => s.t - g < FACE_RULES.glanceWindowMs), s.t];
         if (this.glances.length >= FACE_RULES.glanceLimit && this.cool.ready("FREQUENT_GLANCES", s.t, FACE_RULES.glanceWindowMs)) {
           out.push({ type: "FREQUENT_GLANCES", confidence: 0.5, evidence: { glances: this.glances.length, window_s: 30 } });
@@ -108,8 +111,8 @@ export class FaceRules {
     } else {
       this.awaySince = null;
       this.awayReported = false;
+      this.glanceCounted = false;
     }
-    this.wasAway = away;
     return out;
   }
 }

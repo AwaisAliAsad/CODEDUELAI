@@ -6,13 +6,16 @@ Nova runs the conversation like a real interviewer:
   asks up to two follow ups on missed concepts, gives hints, repeats a
   question on request, and closes the interview.
 
-Every follow up, hint and short explanation is RETRIEVED from the RAG
-knowledge base (services/rag.py). Nova does not call any LLM API.
-Small talk (greeting, reactions, transitions) comes from a phrase bank with
+With an OpenAI key (services/gpt.py), GPT-4o understands each message (an answer,
+half an answer, "I can't hear you", "repeat that"...) and writes Nova's next line.
+Without a key, or when GPT-4o fails or is slow (SRS FR4.10), the offline flow below
+is used: every follow up, hint and short explanation is RETRIEVED from the RAG
+knowledge base (services/rag.py), and small talk comes from a phrase bank with
 many variants per line (services/phrases.py), never repeated in one interview.
-Questions and follow ups are always spoken word for word from the knowledge base.
+Scores always come from the local evaluator, never from GPT.
 """
 
+import logging
 import re
 from typing import Dict, List
 
@@ -22,8 +25,10 @@ from app.models.evaluation import AnswerEvaluation
 from app.models.interview import InterviewSession
 from app.models.question import Question
 from app.models.user import User
-from app.services import phrases, evaluator, rag
+from app.services import gpt, phrases, evaluator, rag
 from app.services.integrity import answer_check, service as integrity
+
+log = logging.getLogger("nova")
 
 INTERVIEWER = {"name": "Nova", "role": "Senior Software Engineer"}
 MAX_FOLLOWUPS = 2
@@ -31,13 +36,32 @@ MAX_FOLLOWUPS = 2
 INTENTS = {
     "complaint": r"\b(same question|asked (that|this|it) (already|before)|already asked|already answered|you(?:'re| are)? repeating|asking (the same|again)|ask(?:ed)? (?:the same|it) again)\b",
     "wait": r"^(?:(?:um+|uh+|hmm+|ok(?:ay)?|so|sorry)[ ,.]*)*(?:let me think|give me a (?:second|sec|moment|minute)|one (?:second|sec|moment|minute)|hold on|wait|just a (?:second|sec|moment)|let me see)\W*$",
-    "repeat": r"\b(repeat|say (that|it) again|again please|pardon|didn'?t (get|hear)|come again)\b",
+    "ready": r"^(?:(?:yes|yeah|ok(?:ay)?|sure|please|nova)[ ,.]*)*(?:continue|go on|carry on|i'?m ready|ready|ask (?:me )?(?:the )?question)(?:[ ,.]*(?:please|nova))*\W*$",
+    "repeat": r"\b(repeat|say (that|it) again|again please|pardon|didn'?t (get|hear|catch)|come again|can'?t hear|cannot hear|couldn'?t hear|could not hear|what was the question|what'?s the question|louder|didn'?t understand|what do you mean)\b",
     "hint": r"\b(hint|clue|help me|give me a tip)\b",
+    # A question for Nova ("how many questions are left?", "can I answer in Java?"), not an answer
+    "question": r"^(?:(?:ok(?:ay)?|so|sorry|um+|uh+|and|nova)[ ,]+)*(?:can i|could i|may i|should i|do i|is it ok(?:ay)?|how many|how long|which language|what language|was (?:that|my)|is (?:that|this) (?:right|correct)|are you|who are you|what(?:'s| is) your)\b[^.]*\?\s*$",
     "skip": r"\b(skip|pass|next question|no idea|i don'?t know|not sure|dont know|i have no clue)\b",
 }
 
 
 # ---------------------------------------------------------------- helpers
+
+def _answer_question(session: InterviewSession, questions: List[Question], message: str) -> str:
+    """What a human interviewer would say to the candidate's own question (prepared flow)."""
+    text = message.lower()
+    n, total = min(session.current_index + 1, len(questions)), len(questions)
+    if re.search(r"how many|how long|left", text):
+        left = total - n
+        more = "this is the last one" if left == 0 else f"{left} more after this one"
+        return f"This is question {n} of {total}, so {more}. Go ahead whenever you're ready."
+    if re.search(r"language|java|python|c\+\+|example", text):
+        return "Sure, any language or a quick example is fine. I care about the idea. Go ahead."
+    if re.search(r"right|correct|was (?:that|my)", text):
+        return "I'll go through it with you in the report, so don't worry about it now. Let's keep going."
+    if re.search(r"are you|your name|who are you", text):
+        return "I'm Nova, one of the engineers here. Happy to chat after, but let's stay on the question for now."
+    return "Good question. Answer it the way you understand it, and I'll guide you if needed."
 
 def _questions(db: Session, session: InterviewSession) -> List[Question]:
     rows = db.query(Question).filter(Question.id.in_(session.question_ids)).all()
@@ -151,12 +175,53 @@ def _next_or_finish(session: InterviewSession, questions: List[Question], out: L
     if session.current_index >= len(questions):
         session.current_index = len(questions)
         first = user.full_name.split()[0]
-        closing = f"{_p(session, 'closing', name=first)} {_p(session, 'closing_tail')}"
+        closing = f"{_p(session, 'closing', name=first)} {_p(session, 'goodbye')} {_p(session, 'closing_tail')}"
         _say(session, out, "AI", f"{reaction} {closing}".strip(), "closing")
         return _state(session, questions, "done")
     if reaction:
         _say(session, out, "AI", reaction, "ack")
     return _ask_question(session, questions, out)
+
+
+def _in_intro(session: InterviewSession) -> bool:
+    """Nova asked the candidate to introduce themselves and no question has been asked yet."""
+    transcript = session.transcript or []
+    return any(m["kind"] == "intro" for m in transcript) and not any(m["kind"] == "question" for m in transcript)
+
+
+def _intro_reply(db: Session, session: InterviewSession, user: User, message: str, questions: List[Question]) -> Dict:
+    """The candidate's introduction: react to it like a person, then the first question. Never scored."""
+    out: List[Dict] = []
+    first_name = user.full_name.split()[0]
+    full = f"{session.pending_answer} {message}".strip() if session.pending_answer else message
+    ask = next((m["text"] for m in reversed(session.transcript or []) if m["kind"] == "intro"), _p(session, "ask_intro"))
+    _say(session, out, "You", message, "intro_answer")
+    turn = None
+    if gpt.enabled():
+        try:
+            turn = gpt.intro_turn({"candidate_account_name": first_name, "topic": session.topic, "your_question": ask,
+                                   "candidate_says": full, "already_waited": bool(session.pending_answer)})
+        except gpt.GPTError as err:
+            log.warning("AI intro reply unavailable, using the prepared line: %s", err)
+    if turn is None:
+        intent = "repeat" if re.search(INTENTS["repeat"], full.lower()) else "intro"
+        turn = {"intent": intent, "say": _p(session, "intro_thanks", name=first_name) if intent == "intro" else ""}
+
+    if turn["intent"] == "incomplete" and not session.pending_answer:
+        session.pending_answer = full
+        _say(session, out, "AI", turn["say"] or "Mm-hmm, go on.", "ack")
+        db.commit()
+        return {"messages": out, "state": _state(session, questions, "answering", ask), "evaluation": None}
+    if turn["intent"] in ("repeat", "question"):
+        _say(session, out, "AI", turn["say"] or f"Sure. {ask}", "reply")
+        db.commit()
+        return {"messages": out, "state": _state(session, questions, "answering", ask), "evaluation": None}
+
+    session.pending_answer = None
+    _say(session, out, "AI", turn["say"] or _p(session, "intro_thanks", name=first_name), "ack")
+    state = _ask_question(session, questions, out, first=True)
+    db.commit()
+    return {"messages": out, "state": state, "evaluation": None}
 
 
 # ---------------------------------------------------------------- public API
@@ -184,9 +249,11 @@ def start(db: Session, session: InterviewSession, user: User) -> Dict:
     intro = _p(session, "intro_one" if len(questions) == 1 else "intro", count=len(questions), qword="questions",
                topic=session.topic, level=session.difficulty.lower())
     _say(session, out, "AI", f"{hello} {intro}", "greeting")
-    state = _ask_question(session, questions, out, first=True)
+    # Like a real interview: first get to know the candidate, then the questions
+    ask = _p(session, "ask_intro")
+    _say(session, out, "AI", ask, "intro")
     db.commit()
-    return {"messages": out, "state": state}
+    return {"messages": out, "state": _state(session, questions, "answering", ask)}
 
 
 def reply(db: Session, session: InterviewSession, user: User, message: str) -> Dict:
@@ -199,9 +266,22 @@ def reply(db: Session, session: InterviewSession, user: User, message: str) -> D
         db.commit()
         return {"messages": out, "state": _state(session, questions, "done"), "evaluation": None}
 
+    if _in_intro(session):
+        return _intro_reply(db, session, user, message, questions)
+
+    if gpt.enabled():
+        try:
+            return _gpt_reply(db, session, user, message, questions)
+        except gpt.GPTError as err:
+            db.rollback()
+            log.warning("GPT-4o reply unavailable, using the RAG interviewer: %s", err)
+
     q = questions[session.current_index]
     in_followup = session.followup_count > 0
     mode = "followup" if in_followup else "answering"
+    if session.pending_answer:
+        message = f"{session.pending_answer} {message}"
+        session.pending_answer = None
     _say(session, out, "You", message, "answer")
     intent = _intent(message)
 
@@ -218,11 +298,17 @@ def reply(db: Session, session: InterviewSession, user: User, message: str) -> D
         return {"messages": out, "state": state, "evaluation": None}
 
     # --- Repeat the current question
-    if intent == "repeat":
+    if intent in ("repeat", "ready"):
         last_prompt = _current_prompt(session, q)
         _say(session, out, "AI", f"{_p(session, 'repeat')} {last_prompt}", "repeat")
         db.commit()
         return {"messages": out, "state": _state(session, questions, mode, last_prompt), "evaluation": None}
+
+    # --- A question for Nova: answer it briefly and hand the turn back
+    if intent == "question":
+        _say(session, out, "AI", _answer_question(session, questions, message), "reply")
+        db.commit()
+        return {"messages": out, "state": _state(session, questions, mode, _current_prompt(session, q)), "evaluation": None}
 
     missing = [c for c in q.concept_names if c not in _covered_so_far(db, session, q)]
 
@@ -306,6 +392,141 @@ def reply(db: Session, session: InterviewSession, user: User, message: str) -> D
     state = _next_or_finish(session, questions, out, user, reaction=ack)
     db.commit()
     return {"messages": out, "state": state, "evaluation": scores}
+
+
+def _gpt_reply(db: Session, session: InterviewSession, user: User, message: str, questions: List[Question]) -> Dict:
+    """One turn with GPT-4o as the interviewer. Raises GPTError before changing anything."""
+    q = questions[session.current_index]
+    in_followup = session.followup_count > 0
+    verify = _pending_verification(session)
+    full = f"{session.pending_answer} {message}".strip() if session.pending_answer else message
+    first_name = user.full_name.split()[0]
+    transcript = session.transcript or []
+    asked_followups = [m["text"] for m in transcript if m["kind"] in ("followup", "verify")]
+    followups_left = 0 if verify else max(0, MAX_FOLLOWUPS - session.followup_count)
+    has_next = session.current_index + 1 < len(questions)
+
+    turn = gpt.interviewer_turn({
+        "candidate_first_name": first_name,
+        "topic": session.topic,
+        "level": session.difficulty,
+        "question_number": session.current_index + 1,
+        "total_questions": len(questions),
+        "current_question": q.prompt,
+        "what_you_last_asked": _current_prompt(session, q),
+        "reference_answer": q.reference_answer,
+        "key_concepts": [{"name": c["name"], "note": c["note"]} for c in q.concepts],
+        "concepts_covered_so_far": _covered_so_far(db, session, q),
+        "followups_left": followups_left,
+        "followups_already_asked": asked_followups,
+        "last_question_was_a_verification": bool(verify),
+        "has_next_question": has_next,
+        "recent_transcript": [f"{'Nova' if m['speaker'] == 'AI' else 'Candidate'}: {m['text']}" for m in transcript[-12:]],
+        "candidate_says": full,
+    })
+
+    out: List[Dict] = []
+    intent, action = turn["intent"], turn["action"]
+    _say(session, out, "You", message, "answer")
+    scores = None
+
+    if intent == "incomplete" and not session.pending_answer:
+        # Still talking: keep the first part and let them finish, like a person would
+        session.pending_answer = full
+        _say(session, out, "AI", turn["say"], "ack")
+        db.commit()
+        mode = "followup" if in_followup else "answering"
+        return {"messages": out, "state": _state(session, questions, mode, _current_prompt(session, q)), "evaluation": None}
+
+    if intent in ("incomplete", "ready"):
+        # "Continue please", or a second half-sentence in a row: they are waiting for Nova.
+        # Never "go ahead" twice: hand them the question again, like a person would.
+        if intent == "ready":
+            session.pending_answer = None
+        else:
+            session.pending_answer = full
+        prompt = _current_prompt(session, q)
+        line = turn["say"] if intent == "ready" and turn["say"].strip() else f"Sure, here it is again. {prompt}"
+        _say(session, out, "AI", line, "repeat")
+        db.commit()
+        mode = "followup" if in_followup else "answering"
+        return {"messages": out, "state": _state(session, questions, mode, prompt), "evaluation": None}
+
+    if intent == "answer":
+        session.pending_answer = None
+        answer = turn["clean_answer"] or full
+        if verify:
+            _verify_result(db, session, q, verify, answer, skipped=False)
+            action = "next_question"
+        else:
+            scores = evaluator.evaluate(q, answer)
+            _save(db, session, q, full, is_followup=in_followup, scores=scores)
+            if action == "stay":
+                action = "follow_up" if followups_left else "next_question"
+    elif intent == "skip":
+        session.pending_answer = None
+        if verify:
+            _verify_result(db, session, q, verify, full, skipped=True)
+        elif not in_followup:
+            _save(db, session, q, full, is_followup=False, scores=None)
+        action = "next_question"
+    elif intent == "complaint":
+        action = "next_question"
+    else:
+        action = "stay"  # repeat, can't hear, clarify, a question for Nova, hint, wait, small talk
+
+    if action == "follow_up" and (intent != "answer" or followups_left == 0):
+        action = "next_question"
+
+    if action == "follow_up":
+        session.followup_count += 1
+        missing = [c for c in q.concept_names if c not in _covered_so_far(db, session, q)]
+        concept = turn["probe_concept"] if turn["probe_concept"] in q.concept_names else (missing[0] if missing else None)
+        _say(session, out, "AI", turn["say"], "followup", concept=concept)
+        db.commit()
+        return {"messages": out, "state": _state(session, questions, "followup", turn["say"]), "evaluation": scores}
+
+    if action == "stay":
+        kind = "repeat" if intent in ("repeat", "cant_hear") else "hint" if intent == "hint" else "reply" if intent in ("clarify", "question") else "ack"
+        _say(session, out, "AI", turn["say"], kind)
+        db.commit()
+        mode = "followup" if in_followup else "answering"
+        return {"messages": out, "state": _state(session, questions, mode, _current_prompt(session, q)), "evaluation": scores}
+
+    # Very strong first answer: one verification question about a concept they covered (integrity check)
+    if scores and not in_followup:
+        quality = 0.6 * scores["concept_score"] + 0.4 * scores["similarity_score"]
+        if not scores["missing_concepts"] and quality >= answer_check.VERIFY_MIN_QUALITY:
+            hit = answer_check.verification_question(q, scores["covered_concepts"])
+            if hit:
+                session.followup_count = MAX_FOLLOWUPS
+                _say(session, out, "AI", turn["say"], "ack")
+                _say(session, out, "AI", f"{_p(session, 'verify', concept=hit['concept'])} {hit['text']}", "verify", concept=hit["concept"])
+                db.commit()
+                return {"messages": out, "state": _state(session, questions, "followup", hit["text"]), "evaluation": scores}
+
+    # Next question, or the closing
+    session.current_index += 1
+    session.followup_count = 0
+    session.pending_answer = None
+    if session.current_index >= len(questions):
+        session.current_index = len(questions)
+        closing = turn["say"] if not has_next else f"{turn['say']} {_p(session, 'closing', name=first_name)}"
+        # Always end like a person: thanks, goodbye, and where the report is
+        if not re.search(r"\bthank", closing, re.I):
+            closing += " Thank you so much for your time today."
+        if not re.search(r"goodbye|bye\b|take care|good luck|best of luck|all the best", closing, re.I):
+            closing += f" {_p(session, 'goodbye')}"
+        if "End interview" not in closing:
+            closing += f" {_p(session, 'closing_tail')}"
+        _say(session, out, "AI", closing, "closing")
+        db.commit()
+        return {"messages": out, "state": _state(session, questions, "done"), "evaluation": scores}
+    _say(session, out, "AI", turn["say"], "ack")
+    nq = questions[session.current_index]
+    _say(session, out, "AI", f"{turn['transition']} {nq.prompt}".strip(), "question")
+    db.commit()
+    return {"messages": out, "state": _state(session, questions, "answering", nq.prompt), "evaluation": scores}
 
 
 def _save(db: Session, session: InterviewSession, q: Question, answer: str, is_followup: bool, scores) -> None:

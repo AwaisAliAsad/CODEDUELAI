@@ -11,6 +11,7 @@ import { useParams, useRouter } from "next/navigation";
 import {
   ArrowsOut,
   ArrowClockwise,
+  Check,
   Keyboard,
   Lightbulb,
   Microphone,
@@ -51,6 +52,7 @@ export default function InterviewRoom() {
   const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
   const [ending, setEnding] = useState(false);
+  const [finished, setFinished] = useState(false); // saved: show "completed" and the report button
   const [elapsed, setElapsed] = useState(0);
 
   const busy = useRef(false);
@@ -64,6 +66,7 @@ export default function InterviewRoom() {
   const interrupted = useRef(false);
   const confirmingEnd = useRef(false);
   const endRef = useRef<() => void>(() => {});
+  const stopped = useRef(false); // "End interview" was pressed: Nova says nothing more, at once
   // Spoken words go through heardRef (call commands first), and talking over Nova stops her
   const voice = useVoice(
     (text) => heardRef.current(text),
@@ -72,22 +75,32 @@ export default function InterviewRoom() {
     }
   );
 
-  // Captions: Nova's line appears word by word while she speaks, like call captions
-  const [shownWords, setShownWords] = useState(0);
-  useEffect(() => {
-    const total = caption.split(/\s+/).filter(Boolean).length;
-    if (!voice.speaking) {
-      setShownWords(total);
-      return;
-    }
-    setShownWords(1);
-    const t = setInterval(() => setShownWords((n) => (n >= total ? n : n + 1)), 330);
-    return () => clearInterval(t);
-  }, [caption, voice.speaking]);
+  /**
+   * Nova says one line. Her bubble and caption appear only when her voice starts,
+   * and the caption grows word by word with the audio (never ahead of it).
+   */
+  const speakLine = useCallback(
+    async (m: ChatMessage) => {
+      if (stopped.current) return;
+      let shown = false;
+      const onCaption = (spoken: string) => {
+        if (!shown) {
+          shown = true;
+          setThinking(false);
+          setMessages((prev) => [...prev, m]);
+        }
+        setCaption(spoken);
+      };
+      await voice.speak(m.text, onCaption);
+      onCaption(m.text);
+    },
+    [voice]
+  );
 
-  // Show Nova's messages one by one: typing dots, then the bubble, then her voice
+  // Nova's messages one after another, each shown as she starts saying it
   const playAi = useCallback(
     async (aiMessages: ChatMessage[]) => {
+      if (stopped.current) return;
       busy.current = true;
       interrupted.current = false;
       voice.prefetch(aiMessages.map((m) => m.text)); // prepare every line now, so there is no gap between them
@@ -95,21 +108,22 @@ export default function InterviewRoom() {
       if (handsFreeRef.current && stateRef.current?.mode !== "done") voice.listen();
       for (let i = 0; i < aiMessages.length; i++) {
         const m = aiMessages[i];
-        setThinking(false);
+        if (stopped.current) break;
         if (interrupted.current) {
+          setThinking(false);
           setMessages((prev) => [...prev, m]); // still in the transcript, just not read out
           continue;
         }
-        if (i > 0) await wait(250); // a natural breath between sentences, not a fake typing delay
-        setMessages((prev) => [...prev, m]);
-        setCaption(m.text);
-        await voice.speak(m.text);
+        if (i > 0) await wait(200); // a natural breath between sentences, not a fake typing delay
+        await speakLine(m);
       }
+      setThinking(false);
       busy.current = false;
+      if (stopped.current) return;
       if (!interrupted.current) voice.resetHeard(); // what the mic heard so far was Nova herself
       if (handsFreeRef.current && stateRef.current?.mode !== "done") voice.listen();
     },
-    [voice]
+    [voice, speakLine]
   );
 
   const applyState = (s: ChatState) => {
@@ -121,7 +135,7 @@ export default function InterviewRoom() {
   const send = useCallback(
     async (text: string) => {
       const answer = text.trim();
-      if (!answer || stateRef.current?.mode === "done") return;
+      if (!answer || stopped.current || stateRef.current?.mode === "done") return;
       voice.stopSpeaking();
       voice.stopListening(false);
       setDraft("");
@@ -130,6 +144,7 @@ export default function InterviewRoom() {
       setThinking(true);
       try {
         const turn = await interviewApi.chat(id, answer);
+        if (stopped.current) return; // ended while Nova was thinking: her reply is not said
         applyState(turn.state);
         await playAi(turn.messages.filter((m) => m.speaker === "AI"));
       } catch (err) {
@@ -144,14 +159,14 @@ export default function InterviewRoom() {
   // Commands for the call itself; everything else (answers, repeat, hint, skip) goes to Nova
   const onHeard = useCallback(
     async (text: string) => {
+      if (stopped.current) return;
       const command = localCommand(text, confirmingEnd.current);
       const resume = () => {
         if (handsFreeRef.current && stateRef.current?.mode !== "done") voice.listen();
       };
       const reply = async (line: string) => {
-        setMessages((prev) => [...prev, { speaker: "You", text, kind: "command" }, { speaker: "AI", text: line, kind: "ack" }]);
-        setCaption(line);
-        await voice.speak(line);
+        setMessages((prev) => [...prev, { speaker: "You", text, kind: "command" }]);
+        await speakLine({ speaker: "AI", text: line, kind: "ack" });
         voice.resetHeard();
         resume();
       };
@@ -184,7 +199,7 @@ export default function InterviewRoom() {
           return send(text);
       }
     },
-    [send, voice]
+    [send, voice, speakLine]
   );
   heardRef.current = onHeard;
 
@@ -217,6 +232,28 @@ export default function InterviewRoom() {
       .catch((err) => setError(err instanceof Error ? err.message : "Could not start the interview."));
   }, [user, id, playAi, router]);
 
+  // Watchdog: when it is the candidate's turn, the microphone must be on. If the browser's
+  // speech recognition died (Chrome stops it now and then), start it again.
+  const voiceRef = useRef(voice);
+  voiceRef.current = voice;
+  const thinkingRef = useRef(false);
+  thinkingRef.current = thinking;
+  const endingRef = useRef(false);
+  endingRef.current = ending;
+  useEffect(() => {
+    const t = setInterval(() => {
+      const v = voiceRef.current;
+      const yourTurn = stateRef.current && stateRef.current.mode !== "done";
+      if (handsFreeRef.current && yourTurn && v.sttSupported && !busy.current && !thinkingRef.current && !endingRef.current
+          && !document.hidden && !v.listening && !v.speaking) {
+        v.listen();
+      } else if (v.listening) {
+        v.keepAlive(); // listening on screen, but the browser stopped hearing: restart it
+      }
+    }, 2000);
+    return () => clearInterval(t);
+  }, []);
+
   // Timer
   useEffect(() => {
     const t = setInterval(() => setElapsed((s) => s + 1), 1000);
@@ -227,21 +264,22 @@ export default function InterviewRoom() {
   const say = useCallback(
     (text: string, speak = true, kind = "integrity") => {
       const m: ChatMessage = { speaker: "AI", text, kind };
+      if (speak) return speakLine(m);
       setMessages((prev) => [...prev, m]);
       setCaption(text);
-      if (speak) return voice.speak(text);
     },
-    [voice]
+    [speakLine]
   );
   const lastNotice = useRef<Record<string, number>>({});
   const onNotice = useCallback(
     (n: Notice) => {
       if (Date.now() - (lastNotice.current[n.type] ?? 0) < 20000) return; // never nag about the same thing
       lastNotice.current[n.type] = Date.now();
-      // Speak only when it will not cut into the candidate's answer or Nova's own question
-      say(n.text, !busy.current && !voice.listening && !voice.speaking, n.type === "FACE_MISSING" ? "nudge" : "integrity");
+      // Like a human evaluator: never talk over the candidate. Notices go to the transcript quietly,
+      // so the microphone keeps hearing the answer and the caption keeps showing Nova's question.
+      setMessages((prev) => [...prev, { speaker: "AI", text: n.text, kind: n.type === "FACE_MISSING" ? "nudge" : "integrity" }]);
     },
-    [say, voice]
+    []
   );
 
   const [away, setAway] = useState(false);
@@ -274,16 +312,24 @@ export default function InterviewRoom() {
 
   endRef.current = () => endInterview();
   async function endInterview() {
+    if (stopped.current) return;
+    // Stop at once: Nova stops mid word, nothing queued is said, the mic turns off
+    stopped.current = true;
+    endingRef.current = true;
+    busy.current = false;
     setEnding(true);
+    setThinking(false);
     voice.stopListening(false);
     voice.stopSpeaking();
+    setCaption("");
     try {
       await interviewApi.finish(id, metrics);
       sessionStorage.removeItem(faceReferenceKey(id)); // the face reference never leaves this browser
       if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
-      router.push(`/report/${id}`);
+      setFinished(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not end the interview.");
+      stopped.current = false;
       setEnding(false);
     }
   }
@@ -307,6 +353,36 @@ export default function InterviewRoom() {
 
   return (
     <main id="main" className="flex min-h-screen flex-col bg-canvas lg:h-screen">
+      {ending && (
+        <div role="status" aria-live="polite" className="auth-fade fixed inset-0 z-[60] flex items-center justify-center bg-canvas/90 p-6 backdrop-blur-2xl">
+          <div className="card card-glow flex w-full max-w-md flex-col items-center gap-5 px-8 py-10 text-center">
+            <div className="relative">
+              <div className="pointer-events-none absolute inset-0 scale-125 rounded-full bg-accent/20 blur-3xl" aria-hidden="true" />
+              <NovaAvatar mood={finished ? "idle" : "thinking"} size={140} />
+            </div>
+            {finished ? (
+              <div key="done" className="auth-fade flex flex-col items-center gap-2">
+                <span className="flex h-10 w-10 items-center justify-center rounded-full bg-accent text-accent-ink">
+                  <Check size={20} weight="bold" />
+                </span>
+                <p className="heading-5 mt-2">You have completed the interview</p>
+                <p className="max-w-xs body-6 text-muted">
+                  Thanks for your time{user?.full_name ? `, ${user.full_name.split(" ")[0]}` : ""}. Best of luck!
+                </p>
+                <Button size="lg" className="mt-4 w-full shadow-[0_10px_30px_-10px_rgba(184,243,107,0.6)]" onClick={() => router.push(`/report/${id}`)}>
+                  See report
+                </Button>
+              </div>
+            ) : (
+              <div className="flex flex-col items-center gap-2">
+                <p className="heading-5">Interview ended</p>
+                <p className="body-6 text-muted">Saving your answers…</p>
+                <span className="mt-3 h-6 w-6 animate-spin rounded-full border-2 border-white/15 border-t-accent" aria-hidden="true" />
+              </div>
+            )}
+          </div>
+        </div>
+      )}
       {away && (
         <div role="alert" className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-2 bg-canvas/95 p-6 text-center backdrop-blur-2xl">
           <p className="heading-5 text-warn">Return to the interview</p>
@@ -362,46 +438,51 @@ export default function InterviewRoom() {
       <div className="grid flex-1 grid-cols-1 gap-4 p-4 lg:min-h-0 lg:grid-cols-3">
         {/* Stage */}
         <section className="flex flex-col gap-4 lg:col-span-2 lg:min-h-0">
-          <div className="relative flex flex-1 flex-col items-center justify-center gap-4 rounded-3xl border border-line bg-surface-1 px-4 py-8">
-            <div className="absolute left-4 top-4 flex flex-col items-start gap-2">
-              <span className="title-4">Nova · AI interviewer</span>
-              <span className={`chip ${mood === "listening" ? "border-accent/60 text-accent" : ""}`}>{status}</span>
-            </div>
-
-            <div className="mt-8 sm:mt-0">
-              <NovaAvatar mood={mood} size={240} />
-            </div>
-
-            {/* Live captions, like a video call: whoever is talking right now */}
-            <div className="flex min-h-[72px] w-full max-w-xl flex-col items-center gap-1 rounded-2xl bg-black/40 px-4 py-2 text-center" aria-live="polite">
-              {voice.interim && !voice.speaking ? (
-                <>
-                  <span className="caption-3 text-accent">You</span>
-                  <p className="body-2 text-white">{captionTail(voice.interim)}</p>
-                </>
-              ) : (
-                <>
-                  <span className="caption-3 text-muted">Nova</span>
-                  <p className="body-2 text-white">
-                    {caption ? captionTail(caption.split(/\s+/).slice(0, Math.max(shownWords, 1)).join(" ")) : "Connecting you to Nova"}
+          {/* The candidate fills the stage like a video call; Nova sits in the top right corner */}
+          <div className="relative min-h-[420px] flex-1 overflow-hidden rounded-3xl border border-line bg-surface-1">
+            <div className="absolute inset-0">
+              {accommodated ? (
+                <div className="flex h-full items-center justify-center p-6">
+                  <p className="max-w-sm text-center caption-2 text-muted">
+                    Accessible mode: camera and microphone are off. A recruiter reviews this interview.
                   </p>
-                </>
+                </div>
+              ) : (
+                <CameraTile videoRef={videoRef} live={live} metrics={metrics} liveScore={liveScore} fill />
               )}
             </div>
-            {handsFree && voice.sttSupported && !done && (
-              <p className="max-w-xl text-center caption-5 text-faint">
-                Talk any time, even while Nova is speaking. You can also say &ldquo;repeat&rdquo;, &ldquo;hint&rdquo;, &ldquo;skip&rdquo;, &ldquo;stop&rdquo;, &ldquo;mute&rdquo; or &ldquo;end interview&rdquo;.
-              </p>
-            )}
 
-            {/* Candidate camera, picture in picture (top right) */}
-            <div className="w-full max-w-xs sm:absolute sm:right-4 sm:top-4 sm:w-44">
-              {accommodated ? (
-                <p className="rounded-2xl border border-line bg-surface-2 p-3 caption-5 text-muted">
-                  Accessible mode: camera and microphone are off. A recruiter reviews this interview.
+            {/* Nova, picture in picture */}
+            <div className="absolute right-4 top-4 z-10 flex w-40 flex-col items-center gap-2 rounded-2xl border border-line bg-black/60 p-3 backdrop-blur-md sm:w-48">
+              <NovaAvatar mood={mood} size={130} />
+              <div className="flex flex-col items-center gap-1">
+                <span className="caption-2 text-white">Nova · AI interviewer</span>
+                <span className={`chip ${mood === "listening" ? "border-accent/60 text-accent" : ""}`}>{status}</span>
+              </div>
+            </div>
+
+            {/* Live captions over the video, like call captions: whoever is talking right now */}
+            <div className="absolute inset-x-0 bottom-14 z-10 flex flex-col items-center gap-2 px-4">
+              <div
+                className="flex min-h-[64px] w-full max-w-2xl flex-col items-center gap-1 rounded-2xl bg-black/75 px-4 py-2 text-center shadow-lg backdrop-blur-md"
+                aria-live="polite"
+              >
+                {voice.interim && !voice.speaking ? (
+                  <>
+                    <span className="caption-3 text-accent">You</span>
+                    <p className="body-2 text-white">{captionTail(voice.interim)}</p>
+                  </>
+                ) : (
+                  <>
+                    <span className="caption-3 text-muted">Nova</span>
+                    <p className="body-2 text-white">{caption ? captionTail(caption) : "Connecting you to Nova"}</p>
+                  </>
+                )}
+              </div>
+              {handsFree && voice.sttSupported && !done && (
+                <p className="max-w-2xl rounded-lg bg-black/50 px-2 py-1 text-center caption-5 text-white/70">
+                  Talk any time, even while Nova is speaking. You can also say &ldquo;repeat&rdquo;, &ldquo;hint&rdquo;, &ldquo;skip&rdquo;, &ldquo;stop&rdquo;, &ldquo;mute&rdquo; or &ldquo;end interview&rdquo;.
                 </p>
-              ) : (
-                <CameraTile videoRef={videoRef} live={live} metrics={metrics} liveScore={liveScore} compact />
               )}
             </div>
           </div>

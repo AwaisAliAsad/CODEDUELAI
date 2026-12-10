@@ -1,5 +1,7 @@
 "use client";
 
+import { MIC_CONSTRAINTS } from "@/lib/whisper";
+
 import { MutableRefObject, useEffect, useRef, useState } from "react";
 import { pitchHz, rms } from "@/lib/proctor/signals";
 import { AudioRule, DetectorEvent, SpeechStatus } from "@/lib/proctor/detectors";
@@ -53,7 +55,7 @@ export function useAudioMonitor(
     (async () => {
       try {
         stream = await navigator.mediaDevices.getUserMedia({
-          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false },
+          audio: MIC_CONSTRAINTS,
           video: false,
         });
       } catch (err) {

@@ -42,6 +42,7 @@ export interface Session {
   estimated_minutes: number;
   status: "planned" | "in_progress" | "completed";
   total_score: number | null;
+  behaviour_weight: number; // points out of 100 for behaviour; the rest is answers
   created_at: string;
   consent_given: boolean;
   monitoring_mode: "full" | "accommodated" | null;
@@ -168,6 +169,8 @@ export interface Report {
   accommodated: boolean;
   behaviour_score: number;
   answer_score: number;
+  behaviour_weight?: number; // the split this interview was scored with
+  answer_weight?: number;
   criteria: CriterionResult[];
   questions: QuestionResult[];
   feedback: {
@@ -186,6 +189,8 @@ export interface Rubric {
   levels: { name: string; min: number }[];
   behaviour_weight: number;
   answer_weight: number;
+  min_behaviour_weight?: number;
+  max_behaviour_weight?: number;
   criteria: {
     key: string;
     group: "behaviour" | "answer";
@@ -380,6 +385,8 @@ export const interviewApi = {
     request<ChatTurn>(`/api/interview/session/${id}/chat`, post({ message })),
   finish: (id: string | number, metrics: FacialMetrics) =>
     request<Session>(`/api/interview/session/${id}/finish`, post(metrics)),
+  setWeights: (id: string | number, behaviour_weight: number) =>
+    request<Session>(`/api/interview/session/${id}/weights`, post({ behaviour_weight })),
   consent: (id: string | number, data: ConsentIn) => request<Session>(`/api/interview/session/${id}/consent`, post(data)),
   event: (id: string | number, data: IntegrityEventIn) =>
     request<{ logged: boolean; penalty: number; merged?: boolean; severity?: Severity }>(`/api/interview/session/${id}/events`, post(data)),
@@ -388,6 +395,37 @@ export const interviewApi = {
     request<Session>(`/api/interview/session/${id}/liveness`, post({ status, details })),
   report: (id: string | number) => request<Report>(`/api/interview/session/${id}/report`),
   rubric: () => request<Rubric>("/api/interview/rubric"),
+  aiStatus: () => request<{ interviewer: string; provider: string | null; voice: "cloud" | "openai" | "browser"; stt?: "whisper" | "browser" }>("/api/interview/ai-status"),
+  /** Whisper's text for one recorded answer; throws when the server cannot transcribe (keep the browser's text). */
+  async transcribe(audio: Blob, hint: string): Promise<string> {
+    const form = new FormData();
+    form.append("file", audio, audio.type.includes("mp4") ? "answer.mp4" : "answer.webm");
+    form.append("hint", hint.slice(0, 400));
+    const res = await fetch(`${API_BASE}/api/interview/transcribe`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${getToken() ?? ""}` },
+      body: form,
+    });
+    if (!res.ok) throw new Error(`transcribe ${res.status}`);
+    return ((await res.json()) as { text: string }).text;
+  },
+  /** Voices the candidate can choose for Nova (empty: the browser's own voice is used). */
+  voices: () =>
+    request<{
+      voices: { id: string; name: string; description: string }[];
+      default: string | null;
+      studio?: { available: boolean; note: string };
+    }>("/api/interview/voices"),
+  /** Nova's natural voice for one line; throws when the server has no voice, so the browser voice is used. */
+  async voice(text: string, voice?: string | null): Promise<ArrayBuffer> {
+    const res = await fetch(`${API_BASE}/api/interview/voice`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${getToken() ?? ""}` },
+      body: JSON.stringify({ text, voice: voice || undefined }),
+    });
+    if (!res.ok) throw new Error(`voice ${res.status}`);
+    return res.arrayBuffer();
+  },
 };
 
 export const recruiterApi = {

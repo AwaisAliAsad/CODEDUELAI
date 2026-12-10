@@ -14,7 +14,7 @@ from app.models.interview import InterviewSession
 from app.models.question import Question
 from app.services import rag
 from app.services.integrity import service as integrity_service
-from app.services.rubric import ANSWER_WEIGHT, score_criteria
+from app.services.rubric import score_criteria, split_for
 
 MIN_CAMERA_SAMPLES = 5
 
@@ -113,7 +113,8 @@ def build_report(db: Session, session: InterviewSession) -> Dict:
         "accuracy": _avg(rows, "accuracy"),
         "clarity": _avg(rows, "clarity"),
     }
-    criteria = score_criteria(raw)
+    behaviour_weight, answer_weight = split_for(session.behaviour_weight)
+    criteria = score_criteria(raw, behaviour_weight)
     behaviour_points = round(sum(c["points"] for c in criteria if c["group"] == "behaviour"), 1)
     answer_points = round(sum(c["points"] for c in criteria if c["group"] == "answer"), 1)
 
@@ -122,7 +123,7 @@ def build_report(db: Session, session: InterviewSession) -> Dict:
     if accommodated:
         # Camera or microphone could not be used (accessibility or hardware): behaviour is not assessed,
         # the answers are scaled to 100 and a recruiter reviews the interview.
-        rubric_total = round(answer_points * 100 / ANSWER_WEIGHT, 1)
+        rubric_total = round(answer_points * 100 / answer_weight, 1)
     else:
         rubric_total = round(behaviour_points + answer_points, 1)
 
@@ -151,6 +152,8 @@ def build_report(db: Session, session: InterviewSession) -> Dict:
         "accommodated": accommodated,
         "behaviour_score": behaviour_points,
         "answer_score": answer_points,
+        "behaviour_weight": behaviour_weight,
+        "answer_weight": answer_weight,
         "criteria": criteria,
         "questions": rows,
         "feedback": _feedback(session, rows, criteria, camera_ok),

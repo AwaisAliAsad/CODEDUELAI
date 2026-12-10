@@ -55,7 +55,15 @@ def index_questions(questions) -> None:
     expected_docs = sum(len(q.concepts) * 2 for q in questions)
     if answers.count() == len(questions) and knowledge.count() == expected_docs:
         return
+    add_questions(questions)
 
+
+def add_questions(questions) -> None:
+    """Index (or re-index) some questions, e.g. the fresh ones GPT-4o wrote for one interview."""
+    if not questions:
+        return
+    answers = _collection("reference_answers")
+    knowledge = _collection("knowledge_base")
     answers.upsert(
         ids=[f"q{q.id}" for q in questions],
         documents=[q.reference_answer for q in questions],

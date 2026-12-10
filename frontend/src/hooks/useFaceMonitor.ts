@@ -24,6 +24,8 @@ const FAST_SAMPLE_MS = 150; // during the lobby liveness check
 const DESCRIPTOR_EVERY_MS = 5000;
 const EYE_SHIFT_LIMIT = 0.16;
 
+const MOUTH_HOLD_MS = 2500;
+
 export interface LiveFace {
   ready: boolean;
   error: string;
@@ -76,6 +78,7 @@ export function useFaceMonitor(enabled = true, options: Options = {}) {
     let missingSince: number | null = null;
     let lastDescriptorAt = 0;
     const mouth: number[] = [];
+    let lastMouthMoveAt = -Infinity;
     const gazeBaseline: number[] = [];
     const faceRules = new FaceRules();
     const staticRule = new StaticVideoRule();
@@ -211,7 +214,9 @@ export function useFaceMonitor(enabled = true, options: Options = {}) {
 
         emit(faceRules.update({ t, faceCount, looking, secondFaceScore: sorted[1]?.detection.score }));
 
-        const mouthMoving = mouth.length >= 3 && (stdev(mouth) > 0.035 || Math.max(...mouth) - Math.min(...mouth) > 0.1);
+        // Lips are hard to read (beard, looking down at notes), so any movement counts for a couple of seconds
+        if (mouth.length >= 3 && (stdev(mouth) > 0.02 || Math.max(...mouth) - Math.min(...mouth) > 0.06)) lastMouthMoveAt = t;
+        const mouthMoving = t - lastMouthMoveAt < MOUTH_HOLD_MS;
         signalsRef.current = { facePresent: !!det, mouthMoving, yaw, ear };
 
         setLive({

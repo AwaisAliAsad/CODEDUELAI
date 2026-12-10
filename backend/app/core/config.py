@@ -20,6 +20,24 @@ class Settings(BaseSettings):
     # Integrity events and live monitoring data are deleted this many days after an interview ends
     INTEGRITY_RETENTION_DAYS: int = 180
     CONSENT_VERSION: str = "2026-12"
+    # AI interviewer (SRS FR4.1, FR4.5). Any OpenAI-compatible chat API works:
+    #   openai  GPT-4o, paid, also gives Nova the OpenAI voice
+    #   groq    free tier, very fast, default model openai/gpt-oss-120b (https://console.groq.com/keys)
+    #   gemini  free tier (https://aistudio.google.com/apikey)
+    # Empty key = the offline RAG interviewer is used.
+    AI_PROVIDER: str = "openai"
+    AI_API_KEY: str = ""
+    AI_MODEL: str = ""  # empty = the provider's default model (services/gpt.py)
+    OPENAI_API_KEY: str = ""  # same as AI_API_KEY with AI_PROVIDER=openai
+    OPENAI_MODEL: str = "gpt-4o"
+    # Natural interviewer voice (SRS FE-4, OpenAI TTS). Only with OpenAI; otherwise the free Kokoro voice in the browser.
+    OPENAI_TTS_MODEL: str = "gpt-4o-mini-tts"
+    GROQ_TTS_VOICE: str = "hannah"  # Groq Orpheus voices: hannah, diana, autumn, austin, daniel, troy
+    # Groq's free tier allows Orpheus 3600 characters a day. An interview only starts with this voice
+    # when enough is left for the whole interview, so Nova's voice never changes half way.
+    GROQ_TTS_DAILY_CHARS: int = 3600
+    VOICE_INTERVIEW_CHARS: int = 2200
+    OPENAI_TTS_VOICE: str = "coral"
 
     class Config:
         env_file = ".env"

@@ -1,5 +1,11 @@
 /**
- * Nova's natural voice, running inside the browser.
+ * Nova's natural voice.
+ *
+ * With an OpenAI key on the server, each line is spoken with OpenAI text to speech
+ * (SRS FE-4): sentences are fetched in parallel and played back to back, and the
+ * caption shows each sentence word by word in time with the audio.
+ *
+ * Without it, the voice runs inside the browser:
  *
  * HeadTTS runs the Kokoro neural text to speech model on the user's machine
  * (WebGPU, or WASM on older machines). Nothing is sent to an external AI API.
@@ -7,9 +13,12 @@
  * the browser's built in voice.
  */
 
+import { deviceVoice, getVoicePref } from "@/lib/voicePref";
+import { interviewApi } from "@/lib/api";
+
 const HEADTTS_URL = "https://cdn.jsdelivr.net/npm/@met4citizen/headtts@1.4/+esm";
 const HEADTTS_BASE = "https://cdn.jsdelivr.net/npm/@met4citizen/headtts@1.4";
-const VOICE = "af_bella";
+let VOICE = "af_bella"; // the Kokoro voice in use, chosen on the setup page
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 let tts: any = null;
@@ -20,6 +29,10 @@ let generation = 0; // bumped on every new line and on stop, so late audio from 
 
 /** If Kokoro has not produced audio by then, the browser voice is used instead. */
 const FIRST_AUDIO_TIMEOUT_MS = 5000;
+/** Kokoro on a slow CPU can take longer for its first words; waiting keeps one voice instead of switching. */
+const FIRST_DEVICE_AUDIO_TIMEOUT_MS = 9000;
+/** A later sentence that never arrives must not leave Nova "speaking" forever (the mic would ignore the candidate). */
+const NEXT_AUDIO_TIMEOUT_MS = 4000;
 
 /** Loudest sample in a clip. Some GPU and driver combinations make Kokoro output pure silence. */
 export function peakLevel(buffer: AudioBuffer): number {
@@ -45,9 +58,10 @@ const SETUPS = [
 /** Load the Kokoro voice once per visit (about 90 to 160 MB, cached by the browser). */
 export function loadVoice(): Promise<any> {
   if (ttsPromise) return ttsPromise;
+  VOICE = deviceVoice();
   ttsPromise = (async () => {
     try {
-      audioCtx = new AudioContext();
+      audioCtx = audioCtx ?? new AudioContext();
       const { HeadTTS } = await import(/* webpackIgnore: true */ HEADTTS_URL);
       // Start from the setup that worked last time on this device
       const saved = Number(localStorage.getItem(SETUP_KEY) ?? 0);
@@ -105,44 +119,234 @@ export function loadVoice(): Promise<any> {
   return ttsPromise;
 }
 
-export const voiceReady = () => tts !== null && audioCtx !== null;
+let cloud = false; // OpenAI voice through the backend
+
+let previewVoice: string | null = null; // a voice being tried on the setup page, not (yet) chosen
+
+/** Switch the Kokoro voice. */
+export async function setDeviceVoice(id: string) {
+  if (id === VOICE) return;
+  VOICE = id;
+  jobs.clear();
+  if (tts) tts.setup({ voice: id, language: "en-us", speed: 1, audioEncoding: "wav" });
+}
+
+/** Before Nova speaks: make sure Kokoro uses the chosen voice (a preview may have changed it). */
+function applyChosenDeviceVoice() {
+  const want = previewVoice ?? deviceVoice();
+  if (want !== VOICE) setDeviceVoice(want);
+}
+
+/** Play a sample line in one Kokoro voice. Resolves when it ends (false if the voice could not load). */
+export async function previewDeviceVoice(id: string, text: string, onCaption?: CaptionFn): Promise<boolean> {
+  stopNova();
+  const engine = await loadVoice();
+  if (!engine) return false;
+  previewVoice = id;
+  try {
+    return (await speakNova(text, onCaption)) === "";
+  } finally {
+    previewVoice = null;
+  }
+}
+
+/** Use the server's OpenAI voice instead of loading the Kokoro model in the browser. */
+export function enableCloudVoice() {
+  cloud = true;
+  if (!audioCtx) audioCtx = new AudioContext();
+}
+
+export const voiceReady = () => audioCtx !== null && (cloud || tts !== null);
+/** Wait (up to `ms`) for the natural voice to finish loading, so the first line is not said in another voice. */
+export async function waitForVoice(ms: number): Promise<void> {
+  if (voiceReady() || !ttsPromise) return;
+  await Promise.race([ttsPromise.catch(() => null), new Promise((r) => setTimeout(r, ms))]);
+}
+
+/** The server voice is in use (it is dropped for good after a failure). */
+export const usingCloudVoice = () => cloud;
+
+/** Called with the part of the line spoken so far, so captions follow the voice. */
+export type CaptionFn = (spoken: string) => void;
+
+const WORDS_PER_SECOND = 2.7; // for audio whose text is not known chunk by chunk
+
+/** Reveal `text` word by word over `ms`, after `before` (the part already spoken). Returns a stop function. */
+export function revealWords(before: string, text: string, ms: number, onCaption?: CaptionFn): () => void {
+  if (!onCaption) return () => undefined;
+  const words = text.split(/\s+/).filter(Boolean);
+  const prefix = before ? `${before} ` : "";
+  let n = 1;
+  onCaption(prefix + words.slice(0, 1).join(" "));
+  const step = Math.max(80, ms / Math.max(1, words.length));
+  const t = setInterval(() => {
+    n += 1;
+    onCaption(prefix + words.slice(0, n).join(" "));
+    if (n >= words.length) clearInterval(t);
+  }, step);
+  return () => clearInterval(t);
+}
+
+/** Split a line into speakable pieces: a short first piece so the voice starts fast. */
+export function speechPieces(text: string): string[] {
+  const sentences = (text.match(/[^.!?]+[.!?]+["')\]]*|[^.!?]+$/g) || [text]).map((x) => x.trim()).filter(Boolean);
+  const pieces: string[] = [];
+  for (const sentence of sentences) {
+    const last = pieces[pieces.length - 1];
+    // Join very short sentences ("Okay.") to the next one; the first piece stays short
+    if (last && pieces.length > 1 && last.split(" ").length < 6) pieces[pieces.length - 1] = `${last} ${sentence}`;
+    else if (last && last.split(" ").length < 3) pieces[pieces.length - 1] = `${last} ${sentence}`;
+    else pieces.push(sentence);
+  }
+  return pieces.flatMap((p) => (p.length > 180 ? p.split(/(?<=,)\s+/) : [p]));
+}
 
 /** Play one decoded audio chunk and wait until it ends. */
+let analyser: AnalyserNode | null = null;
+let levelBuf: Float32Array | null = null;
+
+/*
+ * Where Nova's audio leaves the page. Not straight to the AudioContext's speakers: when the
+ * microphone turns on, macOS often switches the output device (Bluetooth headphones move to
+ * headset mode, or the default speaker changes), and an AudioContext keeps playing into the
+ * old device, so Nova "talks" in silence. An <audio> element follows the current device, and
+ * is re-attached whenever the devices change.
+ */
+let speaker: HTMLAudioElement | null = null;
+let speakerStream: MediaStreamAudioDestinationNode | null = null;
+let deviceWatch = false;
+
+function attachSpeaker() {
+  if (!speaker || !speakerStream) return;
+  speaker.srcObject = speakerStream.stream;
+  speaker.play().catch(() => {
+    // The browser would not start the <audio> element: fall back to the context's own output
+    if (analyser) {
+      try {
+        analyser.disconnect();
+      } catch {
+        /* not connected */
+      }
+      analyser.connect(audioCtx!.destination);
+    }
+  });
+}
+
+function onDevicesChanged() {
+  if (audioCtx && audioCtx.state !== "running") audioCtx.resume().catch(() => undefined);
+  if (speaker) {
+    speaker.pause();
+    attachSpeaker(); // pick up the new default output
+  }
+}
+
+/** Every sentence Nova says passes through this, so her avatar can move with her real voice. */
+function outputAnalyser(): AnalyserNode {
+  if (!analyser || analyser.context !== audioCtx) {
+    analyser = audioCtx!.createAnalyser();
+    analyser.fftSize = 512;
+    levelBuf = new Float32Array(analyser.fftSize);
+    try {
+      speakerStream = audioCtx!.createMediaStreamDestination();
+      analyser.connect(speakerStream);
+      speaker = speaker ?? new Audio();
+      speaker.autoplay = true;
+      attachSpeaker();
+    } catch {
+      speaker = null;
+      analyser.connect(audioCtx!.destination);
+    }
+    if (!deviceWatch && navigator.mediaDevices?.addEventListener) {
+      deviceWatch = true;
+      navigator.mediaDevices.addEventListener("devicechange", onDevicesChanged);
+      audioCtx!.addEventListener("statechange", () => {
+        if (audioCtx && audioCtx.state !== "running" && audioCtx.state !== "closed") audioCtx.resume().catch(() => undefined);
+      });
+    }
+  }
+  if (speaker && speaker.paused) attachSpeaker();
+  return analyser;
+}
+
+/** How loud Nova is right now, 0 to 1 (0 when silent or using the browser's voice). */
+export function novaLevel(): number {
+  if (!analyser || !levelBuf || playing.length === 0) return 0;
+  analyser.getFloatTimeDomainData(levelBuf as Float32Array<ArrayBuffer>);
+  let sum = 0;
+  for (let i = 0; i < levelBuf.length; i++) sum += levelBuf[i] * levelBuf[i];
+  return Math.min(1, Math.sqrt(sum / levelBuf.length) * 5);
+}
+
 function play(buffer: AudioBuffer, gen: number): Promise<void> {
   return new Promise((resolve) => {
     if (!audioCtx || gen !== generation) return resolve();
     const src = audioCtx.createBufferSource();
     src.buffer = buffer;
-    src.connect(audioCtx.destination);
+    src.connect(outputAnalyser());
     src.onended = () => {
       playing = playing.filter((p) => p !== src);
       resolve();
     };
     playing.push(src);
     src.start();
+    // Safety net: if the audio device stalls and onended never fires, carry on anyway
+    setTimeout(resolve, buffer.duration * 1000 + 1500);
   });
 }
 
 /** Audio for one line, synthesised in the background and played as it arrives. */
 interface Job {
   chunks: AudioBuffer[];
+  texts?: string[]; // text of each chunk, when known (OpenAI voice)
   silent: number;
   done: boolean;
   wake: (() => void)[];
 }
 const jobs = new Map<string, Job>();
 
+function startCloudJob(text: string): Job {
+  const pieces = speechPieces(text);
+  const job: Job = { chunks: [], texts: [], silent: 0, done: false, wake: [] };
+  const notify = () => job.wake.splice(0).forEach((w) => w());
+  // Fetch every piece at once, play them in order
+  const audio = pieces.map((p) => interviewApi.voice(p, getVoicePref()).then((buf) => audioCtx!.decodeAudioData(buf)));
+  (async () => {
+    for (let i = 0; i < pieces.length; i++) {
+      try {
+        job.chunks.push(await audio[i]);
+        job.texts!.push(pieces[i]);
+      } catch (err) {
+        // Out of server voice (daily limit) or offline: switch for the rest of the visit, never back and forth
+        console.warn("Server voice failed, using one backup voice from now on", err);
+        cloud = false;
+        loadVoice();
+        break;
+      }
+      notify();
+    }
+    job.done = true;
+    notify();
+  })();
+  return job;
+}
+
 function startJob(text: string): Job {
+  if (cloud) return startCloudJob(text);
+  applyChosenDeviceVoice();
   const job: Job = { chunks: [], silent: 0, done: false, wake: [] };
   const notify = () => job.wake.splice(0).forEach((w) => w());
-  tts
-    .synthesize({ input: text }, (message: any) => {
-      const audio = message?.type === "audio" ? message.data?.audio : null;
-      if (!audio) return;
-      if (peakLevel(audio) < SILENT_PEAK) job.silent++; // never play silence
-      else job.chunks.push(audio);
-      notify();
-    })
+  const onAudio = (message: any) => {
+    const audio = message?.type === "audio" ? message.data?.audio : null;
+    if (!audio) return;
+    if (peakLevel(audio) < SILENT_PEAK) job.silent++; // never play silence
+    else job.chunks.push(audio);
+    notify();
+  };
+  // Piece by piece, short first piece: Nova starts talking as soon as the first few words are ready
+  const engine = tts;
+  (async () => {
+    for (const piece of speechPieces(text)) await engine.synthesize({ input: piece }, onAudio);
+  })()
     .catch((err: unknown) => console.warn("Kokoro speech failed", err))
     .finally(() => {
       job.done = true;
@@ -170,40 +374,73 @@ export function prefetchNova(texts: string[]) {
 }
 
 /**
- * Speak with the Kokoro voice. Resolves when Nova has finished talking.
- * Returns false if the voice is not ready, fails, or is too slow to start,
- * so the caller can use the browser voice instead.
+ * Speak with the natural voice. Resolves when Nova has finished talking, with the
+ * part of the line still to be said: "" when all of it was spoken (or stopped on purpose),
+ * the whole line if the voice is not ready or too slow to start, and the rest of
+ * the line if the voice failed part way. The caller says that part with another voice.
  */
-export async function speakNova(text: string): Promise<boolean> {
-  if (!voiceReady()) return false;
+export async function speakNova(text: string, onCaption?: CaptionFn): Promise<string> {
+  if (!voiceReady()) return text;
   const gen = ++generation;
   try {
-    if (audioCtx!.state === "suspended") await audioCtx!.resume().catch(() => undefined);
-    if (audioCtx!.state !== "running") return false; // the browser blocked audio (no click on this page yet)
+    // resume() can wait forever (no recent click, or the audio device changed): never hang on it
+    if (audioCtx!.state !== "running") {
+      await Promise.race([audioCtx!.resume().catch(() => undefined), new Promise((r) => setTimeout(r, 1500))]);
+    }
+    if (audioCtx!.state !== "running") return text; // the browser blocked audio (no click on this page yet)
 
     const job = jobs.get(text) ?? startJob(text);
     jobs.delete(text);
     const first = await Promise.race([
       chunkAt(job, 0),
-      new Promise<null>((r) => setTimeout(() => r(null), FIRST_AUDIO_TIMEOUT_MS)),
+      new Promise<null>((r) => setTimeout(() => r(null), job.texts ? FIRST_AUDIO_TIMEOUT_MS : FIRST_DEVICE_AUDIO_TIMEOUT_MS)),
     ]);
     if (!first) {
       if (job.done && job.silent > 0) {
         console.warn("Kokoro produced silence, switching to the browser voice");
         tts = null; // stop using it for the rest of the visit
       } else {
-        console.warn("Kokoro voice too slow, using browser voice for this line");
+        console.warn("Voice too slow, using browser voice for this line");
       }
-      return false;
+      return text;
     }
-    // Play sentence by sentence as they arrive
-    for (let i = 0, chunk: AudioBuffer | null = first; chunk && gen === generation; chunk = await chunkAt(job, ++i)) {
+    // Play sentence by sentence as they arrive; the caption follows the audio
+    let spoken = "";
+    let played = 0;
+    const allWords = text.split(/\s+/).filter(Boolean);
+    const next = (i: number) =>
+      Promise.race([chunkAt(job, i), new Promise<null>((r) => setTimeout(() => r(null), NEXT_AUDIO_TIMEOUT_MS))]);
+    for (let i = 0, chunk: AudioBuffer | null = first; chunk && gen === generation; chunk = await next(++i)) {
+      let piece: string;
+      if (job.texts) {
+        piece = job.texts[i];
+      } else {
+        // Kokoro: chunk text unknown, estimate it from the chunk's length
+        const n = Math.max(1, Math.round(chunk.duration * WORDS_PER_SECOND));
+        piece = allWords.slice(played, played + n).join(" ");
+        played += n;
+      }
+      const stop = piece ? revealWords(spoken, piece, chunk.duration * 1000 * 0.92, onCaption) : () => undefined;
       await play(chunk, gen);
+      stop();
+      if (piece) spoken = `${spoken} ${piece}`.trim();
+      onCaption?.(spoken);
     }
-    return true; // finished, or stopped on purpose (then the line must not be repeated)
+    if (gen === generation && job.texts && job.done) {
+      // Voice failed part way: hand back only the pieces not yet said
+      const rest = speechPieces(text).slice(job.texts.length).join(" ");
+      if (rest) return rest;
+    }
+    if (gen === generation && !job.texts && !job.done && played < allWords.length) {
+      // Kokoro was too slow with the next sentence: the rest is said by the backup voice, never skipped
+      console.warn("Voice too slow mid-line, finishing the line with the browser voice");
+      return allWords.slice(played).join(" ");
+    }
+    onCaption?.(text);
+    return ""; // finished, or stopped on purpose (then the line must not be repeated)
   } catch (err) {
-    console.warn("Kokoro speech failed", err);
-    return false;
+    console.warn("Voice failed", err);
+    return text;
   }
 }
 

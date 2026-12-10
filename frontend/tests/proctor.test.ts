@@ -66,14 +66,25 @@ test("looking away needs 3 s; short glances do not count", () => {
   assert.deepEqual(types(r.update({ t: 3000, faceCount: 1, looking: false })), ["LOOKING_AWAY"]);
 });
 
-test("frequent glances are reported after 5 in 30 s", () => {
+test("frequent glances are reported after 6 real glances in 30 s", () => {
   const r = new FaceRules();
   const out = [];
-  for (let i = 0; i < 5; i++) {
-    out.push(...r.update({ t: i * 2000, faceCount: 1, looking: false }));
-    out.push(...r.update({ t: i * 2000 + 500, faceCount: 1, looking: true }));
+  for (let i = 0; i < 6; i++) {
+    out.push(...r.update({ t: i * 4000, faceCount: 1, looking: false }));
+    out.push(...r.update({ t: i * 4000 + 1000, faceCount: 1, looking: false })); // eyes off screen for a second
+    out.push(...r.update({ t: i * 4000 + 1500, faceCount: 1, looking: true }));
   }
   assert.deepEqual(types(out), ["FREQUENT_GLANCES"]);
+});
+
+test("eye tracking flicker while looking at the screen is not a glance", () => {
+  const r = new FaceRules();
+  const out = [];
+  for (let i = 0; i < 40; i++) {
+    out.push(...r.update({ t: i * 700, faceCount: 1, looking: false }));
+    out.push(...r.update({ t: i * 700 + 200, faceCount: 1, looking: true }));
+  }
+  assert.deepEqual(types(out), []);
 });
 
 // ---------------------------------------------------------------- identity and liveness

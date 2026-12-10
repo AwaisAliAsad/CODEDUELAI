@@ -21,6 +21,7 @@ class Question(Base):
     prompt = Column(Text, nullable=False)
     reference_answer = Column(Text, nullable=False)
     concepts = Column(JSON, nullable=False, default=list)
+    source = Column(String(20), default="bank")  # bank (curated JSON) | ai (generated fresh for one interview)
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
     @property

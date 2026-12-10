@@ -70,8 +70,8 @@ export default function ReportPage() {
             <h1 className="heading-4 mt-2">Overall: {overallLevel}</h1>
             <p className="mt-2 body-6 text-muted">{report.feedback.summary}</p>
             <div className="mt-4 grid gap-2 sm:grid-cols-2">
-              <HalfBar label="Behaviour (facial activity)" points={report.behaviour_score} max={rubric.behaviour_weight} tone="bg-accent" />
-              <HalfBar label="Answer quality" points={report.answer_score} max={rubric.answer_weight} tone="bg-white" />
+              <HalfBar label="Behaviour (facial activity)" points={report.behaviour_score} max={report.behaviour_weight ?? rubric.behaviour_weight} tone="bg-accent" />
+              <HalfBar label="Answer quality" points={report.answer_score} max={report.answer_weight ?? rubric.answer_weight} tone="bg-white" />
             </div>
             {report.integrity.penalty > 0 && (
               <p className="mt-2 caption-2 text-muted">
@@ -104,8 +104,8 @@ export default function ReportPage() {
               ))}
             </div>
           </div>
-          <CriteriaGroup title={`Behaviour · ${rubric.behaviour_weight} points`} items={behaviour} rubric={rubric} />
-          <CriteriaGroup title={`Answer quality · ${rubric.answer_weight} points`} items={answer} rubric={rubric} />
+          <CriteriaGroup title={`Behaviour · ${report.behaviour_weight ?? rubric.behaviour_weight} points`} items={behaviour} rubric={rubric} />
+          <CriteriaGroup title={`Answer quality · ${report.answer_weight ?? rubric.answer_weight} points`} items={answer} rubric={rubric} />
         </section>
 
         {/* Integrity */}

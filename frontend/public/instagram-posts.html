@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>CodeDuel AI · Instagram</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter+Tight:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<style>
+  /* ───────── Brand tokens ───────── */
+  :root {
+    --ink: #0A0A09;          /* background */
+    --ink-2: #131311;        /* raised surface */
+    --paper: #EFEDE6;        /* light slides */
+    --bone: #E9E6DD;         /* text on dark */
+    --dim: rgba(233,230,221,0.56);
+    --faint: rgba(233,230,221,0.14);
+    --lime: #C8F26D;         /* accent, used sparingly */
+    --serif: "Instrument Serif", "Times New Roman", serif;
+    --sans: "Inter Tight", ui-sans-serif, -apple-system, sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #050505; color: var(--bone); font-family: var(--sans); -webkit-font-smoothing: antialiased; }
+
+  /* ───────── Review page ───────── */
+  .page { max-width: 1320px; margin: 0 auto; padding: 72px 40px 120px; }
+  .kicker { font: 500 12px/1 var(--mono); letter-spacing: .18em; text-transform: uppercase; color: var(--dim); }
+  .page h1 { font: 400 64px/1 var(--serif); letter-spacing: -0.01em; margin: 22px 0 18px; }
+  .page h1 em { color: var(--lime); }
+  .lede { max-width: 640px; color: var(--dim); font-size: 16px; line-height: 1.6; }
+
+  .system { display: grid; grid-template-columns: 1.1fr 1fr 1fr; gap: 1px; background: var(--faint); border: 1px solid var(--faint); margin: 48px 0 88px; }
+  .system > div { background: #080808; padding: 28px; }
+  .system h3 { font: 500 11px/1 var(--mono); letter-spacing: .16em; text-transform: uppercase; color: var(--dim); margin-bottom: 22px; }
+  .sw { display: flex; gap: 10px; }
+  .sw span { flex: 1; height: 72px; border: 1px solid var(--faint); position: relative; }
+  .sw span i { position: absolute; left: 0; bottom: -22px; font: 400 10.5px var(--mono); color: var(--dim); font-style: normal; }
+  .spec { font-size: 13px; color: var(--dim); line-height: 1.7; }
+  .spec b { color: var(--bone); font-weight: 500; }
+
+  .post { padding: 56px 0; border-top: 1px solid var(--faint); }
+  .post-head { display: grid; grid-template-columns: 90px 1fr auto; gap: 24px; align-items: baseline; margin-bottom: 32px; }
+  .post-no { font: italic 400 56px/1 var(--serif); color: var(--lime); }
+  .post-title { font: 400 34px/1.1 var(--serif); letter-spacing: -0.005em; }
+  .post-meta { display: flex; gap: 22px; font: 400 11.5px/1.6 var(--mono); color: var(--dim); text-transform: uppercase; letter-spacing: .1em; text-align: right; }
+  .post-meta b { display: block; color: var(--bone); font-weight: 500; }
+
+  .rail { display: flex; gap: 16px; overflow-x: auto; padding-bottom: 18px; scroll-snap-type: x mandatory; }
+  .rail::-webkit-scrollbar { height: 6px; } .rail::-webkit-scrollbar-thumb { background: #222; }
+  .slot { flex: none; width: 324px; height: 405px; overflow: hidden; scroll-snap-align: start; box-shadow: 0 1px 0 var(--faint); }
+
+  .copy-row { display: grid; grid-template-columns: 1.4fr 1fr; gap: 40px; margin-top: 32px; }
+  .lbl { font: 500 11px/1 var(--mono); letter-spacing: .16em; text-transform: uppercase; color: var(--dim); margin-bottom: 14px; display: flex; justify-content: space-between; }
+  .lbl em { font-style: normal; color: var(--lime); letter-spacing: .04em; text-transform: none; }
+  .cap { white-space: pre-wrap; font-size: 15px; line-height: 1.7; color: rgba(233,230,221,0.82); }
+  .cap .fold { color: var(--bone); font-weight: 500; }
+  .tags { font: 400 13px/1.8 var(--mono); color: var(--bone); }
+  .note { margin-top: 22px; font-size: 13.5px; line-height: 1.6; color: var(--dim); border-left: 1px solid var(--lime); padding-left: 14px; }
+  .btn { margin-top: 24px; background: none; border: 1px solid var(--faint); color: var(--bone); font: 500 12px var(--mono); letter-spacing: .12em; text-transform: uppercase; padding: 13px 18px; cursor: pointer; transition: .2s; }
+  .btn:hover { border-color: var(--lime); color: var(--lime); }
+  @media (max-width: 900px) { .system, .copy-row { grid-template-columns: 1fr; } .post-head { grid-template-columns: 1fr; } .post-meta { text-align: left; } }
+
+  /* ───────── The slide: designed at 1080 × 1350, previewed at 0.3 ───────── */
+  .slide {
+    width: 1080px; height: 1350px; transform: scale(0.3); transform-origin: 0 0;
+    position: relative; overflow: hidden; display: flex; flex-direction: column;
+    padding: 88px 96px 80px; background: var(--ink); color: var(--bone);
+  }
+  .slide::before { /* soft light, top right */
+    content: ""; position: absolute; inset: 0; pointer-events: none;
+    background: radial-gradient(900px 700px at 105% -10%, rgba(200,242,109,0.075), transparent 60%);
+  }
+  .slide.paper { background: var(--paper); color: var(--ink); }
+  .slide.paper::before { display: none; }
+  .slide > * { position: relative; }
+
+  .s-top, .s-bot { display: flex; justify-content: space-between; align-items: center; font: 400 22px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--dim); }
+  .paper .s-top, .paper .s-bot { color: rgba(10,10,9,0.5); }
+  .s-top .brand { display: flex; align-items: center; gap: 16px; color: var(--bone); letter-spacing: .02em; text-transform: none; font: 500 28px/1 var(--sans); }
+  .paper .s-top .brand { color: var(--ink); }
+  .s-top .brand svg { width: 38px; height: 38px; color: var(--lime); }
+  .paper .s-top .brand svg { color: var(--ink); }
+  .s-bot { margin-top: auto; padding-top: 40px; border-top: 1px solid var(--faint); }
+  .paper .s-bot { border-color: rgba(10,10,9,0.14); }
+  .s-bot .go { color: var(--bone); }
+  .paper .s-bot .go { color: var(--ink); }
+
+  .s-body { flex: 1; display: flex; flex-direction: column; padding: 72px 0 64px; }
+  .end { justify-content: flex-end; }
+  .mid { justify-content: center; }
+
+  .eb { font: 500 22px/1 var(--mono); letter-spacing: .16em; text-transform: uppercase; color: var(--lime); margin-bottom: 44px; }
+  .paper .eb { color: rgba(10,10,9,0.55); }
+  .d1 { font: 400 124px/0.96 var(--serif); letter-spacing: -0.025em; }
+  .d2 { font: 400 92px/1 var(--serif); letter-spacing: -0.02em; }
+  .d3 { font: 400 68px/1.06 var(--serif); letter-spacing: -0.012em; }
+  .d1 em, .d2 em, .d3 em { font-style: italic; color: var(--lime); }
+  .paper .d1 em, .paper .d2 em, .paper .d3 em { color: var(--ink); }
+  .p { font: 300 36px/1.45 var(--sans); color: var(--dim); max-width: 820px; }
+  .paper .p { color: rgba(10,10,9,0.68); }
+  .p b { font-weight: 500; color: var(--bone); }
+  .grow { flex: 1; min-height: 56px; }
+  .gap-s { height: 32px; } .gap-m { height: 56px; } .gap-l { height: 88px; }
+  .rule { height: 1px; background: var(--faint); margin: 52px 0; }
+  .paper .rule { background: rgba(10,10,9,0.14); }
+
+  .numeral { font: italic 400 260px/0.8 var(--serif); color: var(--lime); letter-spacing: -0.04em; }
+  .tagline { font: 500 22px/1 var(--mono); letter-spacing: .16em; text-transform: uppercase; color: var(--dim); margin-bottom: 18px; }
+
+  .rows > div { display: flex; justify-content: space-between; align-items: baseline; padding: 30px 0; border-top: 1px solid var(--faint); font: 400 44px/1.1 var(--serif); }
+  .rows > div:last-child { border-bottom: 1px solid var(--faint); }
+  .rows > div span { font: 400 22px/1 var(--mono); color: var(--dim); letter-spacing: .1em; }
+  .paper .rows > div { border-color: rgba(10,10,9,0.14); }
+  .paper .rows > div span { color: rgba(10,10,9,0.5); }
+
+  .bubble { max-width: 78%; padding: 30px 36px; font: 400 34px/1.4 var(--sans); border: 1px solid var(--faint); background: rgba(255,255,255,0.025); }
+  .bubble small { display: block; font: 500 20px/1 var(--mono); letter-spacing: .16em; text-transform: uppercase; color: var(--lime); margin-bottom: 16px; }
+  .bubble.you { margin-left: auto; background: var(--bone); color: var(--ink); border: 0; }
+  .bubble.you small { color: rgba(10,10,9,0.5); }
+  .bubble + .bubble { margin-top: 22px; }
+
+  .meter { margin-top: 26px; }
+  .meter .top { display: flex; justify-content: space-between; font: 400 40px/1 var(--serif); }
+  .meter .top span { font: 400 24px/1 var(--mono); color: var(--dim); }
+  .meter .track { height: 2px; background: var(--faint); margin-top: 22px; }
+  .meter .track i { display: block; height: 100%; width: 50%; background: var(--lime); }
+
+  .halo { width: 360px; height: 360px; border-radius: 50%; position: relative; margin-bottom: 72px; }
+  .halo::before { content: ""; position: absolute; inset: 0; border-radius: 50%; padding: 3px;
+    background: conic-gradient(from 210deg, var(--lime), rgba(200,242,109,0.05) 40%, rgba(233,230,221,0.6) 70%, var(--lime));
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
+  .halo::after { content: ""; position: absolute; inset: -60px; border-radius: 50%; background: radial-gradient(circle, rgba(200,242,109,0.14), transparent 65%); }
+  .halo svg { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 170px; z-index: 1; }
+
+  .myth { font: italic 400 64px/1.1 var(--serif); color: rgba(233,230,221,0.38); text-decoration: line-through; text-decoration-thickness: 2px; text-decoration-color: rgba(233,230,221,0.3); }
+  .truth { font: 400 64px/1.1 var(--serif); }
+
+  .stat { display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid var(--faint); border-bottom: 1px solid var(--faint); }
+  .stat > div { padding: 48px 0; }
+  .stat > div + div { border-left: 1px solid var(--faint); padding-left: 56px; }
+  .stat .n { font: 400 140px/0.9 var(--serif); letter-spacing: -0.03em; }
+  .stat .n em { color: var(--lime); font-style: italic; }
+  .stat .k { font: 400 22px/1.4 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--dim); margin-top: 22px; }
+
+  .opts > div { display: grid; grid-template-columns: 80px 1fr; gap: 10px; padding: 30px 0; border-top: 1px solid var(--faint); font: 400 36px/1.35 var(--sans); font-weight: 300; }
+  .opts > div:last-child { border-bottom: 1px solid var(--faint); }
+  .opts b { font: italic 400 52px/0.9 var(--serif); color: var(--lime); }
+  .opts .right { color: var(--bone); font-weight: 400; }
+  .opts .wrong { color: rgba(233,230,221,0.3); }
+  .opts .wrong b { color: rgba(233,230,221,0.3); }
+
+  .recap > div { display: grid; grid-template-columns: 76px 1fr; padding: 26px 0; border-top: 1px solid rgba(10,10,9,0.14); font: 400 40px/1.2 var(--serif); }
+  .recap > div:last-child { border-bottom: 1px solid rgba(10,10,9,0.14); }
+  .recap b { font: 400 22px/1.8 var(--mono); color: rgba(10,10,9,0.45); }
+  .cta { font: 500 24px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; display: inline-flex; gap: 18px; align-items: center; }
+  .cta::before { content: ""; width: 56px; height: 1px; background: currentColor; }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="kicker">CodeDuel AI · Instagram launch · Dec 2026</div>
+  <h1>Five posts, <em>one voice.</em></h1>
+  <p class="lede">One design system for every slide: an editorial serif for ideas, a quiet sans for detail, a mono for labels, and lime used only where the eye should land. Each slide is built at 1080 × 1350 and shown here at 30%. Scroll each row sideways.</p>
+
+  <div class="system">
+    <div><h3>Colour</h3>
+      <div class="sw"><span style="background:#0A0A09"><i>Ink #0A0A09</i></span><span style="background:#EFEDE6"><i>Paper #EFEDE6</i></span><span style="background:#C8F26D"><i>Lime #C8F26D</i></span></div></div>
+    <div><h3>Type</h3><div class="spec"><b style="font:400 30px/1 var(--serif)">Instrument Serif</b><br/>Headlines · 68–124 px<br/><b>Inter Tight Light</b> · body · 36 px<br/><b style="font-family:var(--mono)">JetBrains Mono</b> · labels · 22 px</div></div>
+    <div><h3>Grid</h3><div class="spec"><b>1080 × 1350</b> (4:5)<br/>Margins 96 px sides, 88 px top<br/>Header · body · footer on every slide<br/>Dark slides teach, paper slides close</div></div>
+  </div>
+
+  <div id="posts"></div>
+</div>
+
+<script>
+const LOGO = `<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M21 17 H13 L4 36 L13 55 H21" stroke-width="5"/><path d="M43 17 H51 L60 36 L51 55 H43" stroke-width="5"/><path d="M22 52 L41 24" stroke-width="5"/><path d="M42 52 L23 24" stroke-width="5"/><path d="M32 3 L34.4 9.6 L41 12 L34.4 14.4 L32 21 L29.6 14.4 L23 12 L29.6 9.6 Z" fill="currentColor" stroke="none"/></svg>`;
+const WAVE = `<svg viewBox="0 0 120 40" fill="none" stroke-linecap="round"><path d="M4 20 C20 20 24 7 36 7 S50 33 62 33 76 9 88 9 102 20 116 20" stroke="#C8F26D" stroke-width="2.4"/><path d="M4 20 C22 20 28 29 40 29 S56 11 68 11 80 27 92 27 104 20 116 20" stroke="#E9E6DD" stroke-width="1.4" opacity=".55"/></svg>`;
+const pad = (n) => String(n).padStart(2, "0");
+
+/** Every slide shares the same frame: brand + counter on top, series + next step at the bottom. */
+function frame(i, n, series, s) {
+  const theme = s.paper ? "paper" : "";
+  const go = i < n ? "Swipe&nbsp;&nbsp;→" : "Save for later";
+  return `<div class="slot"><div class="slide ${theme}">
+    <div class="s-top"><span class="brand">${LOGO}CodeDuel AI</span><span>${pad(i)} / ${pad(n)}</span></div>
+    <div class="s-body ${s.align || ""}">${s.html}</div>
+    <div class="s-bot"><span>${series}</span><span class="go">${go}</span></div>
+  </div></div>`;
+}
+
+const POSTS = [
+  {
+    date: "Thu · 10 Dec", time: "8:00 PM", pillar: "Introduction", goal: "Follows",
+    title: "The interviewer that talks back", series: "Introducing Nova",
+    slides: [
+      { align: "end", html: `<div class="eb">A final-year project · CUI</div><div class="d1">The interviewer<br/>that <em>talks back.</em></div><div class="gap-m"></div><p class="p">Built for computer science students who know the answer, and want to practise saying it.</p>` },
+      { align: "mid", html: `<div class="halo">${WAVE}</div><div class="d2">Meet <em>Nova.</em></div><div class="gap-s"></div><p class="p">She asks a question out loud, listens to your answer, and decides what to ask next.</p>` },
+      { html: `<div class="eb">The difference</div><div class="d3">She doesn't let a vague answer slide.</div><div class="grow"></div>
+          <div class="bubble"><small>Nova</small>What makes a sorting algorithm stable?</div>
+          <div class="bubble you"><small>You</small>It's a sort that… stays stable?</div>
+          <div class="bubble"><small>Nova</small>Okay. What exactly stays the same?</div>` },
+      { html: `<div class="eb">What you can practise</div><div class="d3">Five subjects.<br/>Three levels.</div><div class="gap-l"></div>
+          <div class="rows"><div>Data Structures &amp; Algorithms<span>01</span></div><div>Object-Oriented Programming<span>02</span></div><div>Operating Systems<span>03</span></div><div>Database Systems<span>04</span></div><div>Computer Networks<span>05</span></div></div>
+          <div class="gap-s"></div><p class="p" style="font-size:28px">Easy, Medium or Hard &nbsp;·&nbsp; up to five questions</p>` },
+      { html: `<div class="eb">When you finish</div><div class="d3">A report,<br/>not a guess.</div><div class="grow"></div>
+          <div class="meter"><div class="top">Your answers<span>50%</span></div><div class="track"><i></i></div></div>
+          <div class="gap-m"></div>
+          <div class="meter"><div class="top">How you handled the room<span>50%</span></div><div class="track"><i></i></div></div>
+          <div class="gap-l"></div><p class="p">Every answer scored, with what to work on next.</p>` },
+      { paper: true, align: "end", html: `<div class="eb">In one line</div><div class="d1" style="font-size:112px">Practise the interview, <em>not just the answers.</em></div><div class="gap-l"></div><div class="cta">Follow the launch</div>` },
+    ],
+    caption: `We spent our final year building an interviewer that talks back.
+
+Her name is Nova. You choose a subject (DSA, OOP, OS, DBMS or Networks) and she asks you out loud. You answer out loud.
+
+Then she does what a list of interview questions can't: when your answer is vague, she asks the follow-up.
+
+When you finish, you get a report on what you said and how you said it.
+
+We're BSCS students at CUI, and this is our final-year project. Follow along as we get it ready.`,
+    tags: "#finalyearproject #csstudentspakistan #mockinterviewpractice #aiinterviewer #computerscience",
+    note: "Pin this post first on the profile, so every new visitor knows what the page is about.",
+  },
+  {
+    date: "Sun · 13 Dec", time: "8:00 PM", pillar: "Education", goal: "Saves",
+    title: "Five DSA questions to answer out loud", series: "Interview Notes · DSA",
+    slides: [
+      { align: "end", html: `<div class="eb">Interview Notes · No. 01</div><div class="d1">Five DSA questions to answer <em>out loud.</em></div><div class="gap-m"></div><p class="p">Recognising an answer and saying it are different skills. Number four has a trick worth keeping.</p>` },
+      ...[
+        ["What makes a sort stable?", "Equal items keep their original order. Merge sort is stable. Quick sort, usually, is not."],
+        ["Array or linked list?", "An array reaches any index in O(1). A linked list inserts at a node you hold in O(1), but finding that node is O(n)."],
+        ["When do you reach for a hash map?", "When you need lookup by key, O(1) on average. Expect the follow-up: what happens on a collision?"],
+        ["How do you find a cycle in a linked list?", "Two pointers. One moves a step at a time, the other two. If they ever meet, there is a cycle. No extra memory."],
+        ["BFS or DFS for the shortest path?", "BFS, on an unweighted graph. It moves level by level, so the first time it reaches a node is the shortest way there."],
+      ].map(([q, a], k) => ({ html: `<div class="numeral">${k + 1}</div><div class="grow"></div><div class="d3">${q}</div><div class="rule"></div><div class="tagline">The answer</div><p class="p">${a}</p>` })),
+      { paper: true, html: `<div class="eb">Keep this one</div><div class="d3">All five, on one page.</div><div class="gap-m"></div>
+          <div class="recap"><div><b>01</b>Stable: equal items keep their order</div><div><b>02</b>Array O(1) access · list O(1) insert</div><div><b>03</b>Hash map: O(1) lookup, know collisions</div><div><b>04</b>Cycle: a slow and a fast pointer</div><div><b>05</b>Unweighted shortest path: BFS</div></div>
+          <div class="gap-m"></div><div class="cta">Cover the answers. Say them aloud.</div>` },
+    ],
+    caption: `Reading an answer and saying it are two different skills. Interviews test the second.
+
+Use the slides like this: read the question, cover the answer, say yours out loud. Then check.
+
+Number four is the elegant one. Two pointers, no extra memory.
+
+Save this for the night before your next interview.`,
+    tags: "#dsainterview #csstudentspakistan #codinginterviewprep #datastructures #computerscience",
+  },
+  {
+    date: "Wed · 16 Dec", time: "8:00 PM", pillar: "Perspective", goal: "Shares",
+    title: "Four myths that keep CS students stuck", series: "Interview Notes · Prep",
+    slides: [
+      { align: "end", html: `<div class="eb">Interview Notes · No. 02</div><div class="d1">Four myths that keep CS students <em>stuck.</em></div><div class="gap-m"></div><p class="p">Most of us believed the first one for years.</p>` },
+      ...[
+        ["If I know the answer, I can explain it.", "Explaining is its own skill. It only comes from saying answers out loud, often."],
+        ["More LeetCode is all I need.", "Solving in silence is half the work. The other half is talking it through while someone listens."],
+        ["They want a perfect answer straight away.", "They want to see how you think. State your approach, then refine it."],
+        ["Mock interviews need a senior with free time.", "A classmate works. So does an AI that asks the follow-up."],
+      ].map(([m, t], k) => ({ align: "end", html: `<div class="eb">Myth ${pad(k + 1)}</div><div class="myth">${m}</div><div class="rule" style="margin:72px 0"></div><div class="tagline">In practice</div><div class="gap-s"></div><div class="truth">${t}</div>` })),
+      { paper: true, align: "end", html: `<div class="d2">Knowing it gets you into the room. <em>Saying it gets you the offer.</em></div><div class="gap-l"></div><div class="cta">Send to someone who believes No. 01</div>` },
+    ],
+    caption: `"I know it, I just can't explain it." If you've said that before an interview, the second slide is for you.
+
+Knowing an answer and explaining it under pressure are separate skills. The second only comes from practising out loud.
+
+Which of the four did you believe the longest?
+
+Send this to the friend who says number one before every interview.`,
+    tags: "#interviewtips #csstudentspakistan #techinterviewprep #softwareengineeringstudent",
+  },
+  {
+    date: "Sat · 19 Dec", time: "8:00 PM", pillar: "Build story", goal: "Follows · Comments",
+    title: "Our interviewer kept changing her voice", series: "Build Notes · No. 01",
+    slides: [
+      { align: "end", html: `<div class="eb">Build Notes · No. 01</div><div class="d1">Our interviewer kept changing her voice <em>mid-sentence.</em></div><div class="gap-m"></div><p class="p">What went wrong, and the small decision that fixed it.</p>` },
+      { html: `<div class="eb">Before</div><div class="d3">Same interview.<br/>Same sentence.<br/><em>Two different people.</em></div><div class="grow"></div>
+          <div class="bubble"><small>Nova · studio voice</small>Hi, I'm Nova. Let's begin with an easy one…</div>
+          <div class="bubble" style="font-family:var(--mono);font-size:30px;opacity:.6"><small>Nova · browser voice</small>…what makes a sort stable?</div>` },
+      { html: `<div class="eb">The cause</div><div class="d3">A free voice service, with a daily limit.</div><div class="grow"></div>
+          <div class="stat"><div><div class="n">3,600</div><div class="k">Characters<br/>available a day</div></div><div><div class="n"><em>2,200</em></div><div class="k">Characters used<br/>by one interview</div></div></div>
+          <div class="gap-m"></div><p class="p">The second interview of the day ran out halfway through a line, and the browser's voice took over.</p>` },
+      { align: "end", html: `<div class="eb">The fix</div><div class="d2">One voice, <em>per interview.</em></div><div class="rule"></div><p class="p">Before Nova speaks, we check there is enough voice left for the whole interview. If there isn't, she uses a voice that runs in your browser, from the first line to the last.</p>` },
+      { align: "end", html: `<div class="eb">After</div><div class="d2">You choose her voice <em>before you start.</em></div><div class="rule"></div><div class="rows"><div>On-device voices<span>07</span></div><div>Daily limit<span>None</span></div><div>Cost<span>Free</span></div></div>` },
+      { paper: true, align: "end", html: `<div class="eb">What we learned</div><div class="d1" style="font-size:108px">A steady voice beats <em>a fancy one that changes.</em></div><div class="gap-l"></div><div class="cta">Follow the build</div>` },
+    ],
+    caption: `Our AI interviewer kept switching voices halfway through a sentence. It took us a while to see why.
+
+The free voice service we use allows 3,600 characters a day. One interview needs about 2,200. So every second interview ran dry mid-line, and the browser's robotic voice took over.
+
+The fix was simple once we saw it: choose the voice once, before the interview begins, and keep it.
+
+Builders, what's the strangest bug a free tier has given you?`,
+    tags: "#buildinpublic #finalyearproject #csstudentspakistan #webdevelopment",
+    note: "The last slide is our opinion. Rewrite it in your own words if you'd put it differently.",
+  },
+  {
+    date: "Tue · 22 Dec", time: "8:00 PM", pillar: "Education", goal: "Comments · Saves",
+    title: "Process or thread?", series: "Interview Notes · OS",
+    slides: [
+      { align: "end", html: `<div class="eb">Thirty-second question · OS</div><div class="d1">Process <em>or</em> thread?</div><div class="gap-m"></div><p class="p">What is the difference between them? Answer before you swipe.</p>` },
+      { html: `<div class="eb">Choose one</div><div class="d3">Comment your letter, then swipe.</div><div class="grow"></div>
+          <div class="opts"><div><b>A</b>Threads share their process's memory. Each process has its own.</div><div><b>B</b>A process is always faster than a thread.</div><div><b>C</b>Threads can never run at the same time.</div><div><b>D</b>On Linux, there is no difference.</div></div>` },
+      { align: "end", html: `<div class="eb">The answer</div><div class="opts"><div class="right"><b>A</b>Threads share their process's memory. Each process has its own.</div><div class="wrong"><b>B</b>A process is always faster than a thread.</div><div class="wrong"><b>C</b>Threads can never run at the same time.</div><div class="wrong"><b>D</b>On Linux, there is no difference.</div></div>
+          <div class="gap-m"></div><p class="p">That's why threads start faster and talk to each other more cheaply.</p>` },
+      { paper: true, align: "end", html: `<div class="eb">Nova's follow-up</div><div class="d2">So what goes wrong when two threads write to <em>the same variable?</em></div><div class="gap-l"></div><div class="cta">Answer it out loud. Then save this.</div>` },
+    ],
+    caption: `An easy OS question that gets harder the moment you have to say it out loud.
+
+Comment your letter before you swipe to the answer. No peeking.
+
+Then try Nova's follow-up on the last slide.`,
+    tags: "#operatingsystems #csstudentspakistan #techinterviewprep #codingquiz",
+    note: "The next day, share slide 3 to your story with a poll sticker: “Did you choose A?”",
+  },
+];
+
+const root = document.getElementById("posts");
+POSTS.forEach((p, k) => {
+  const n = p.slides.length;
+  const first = p.caption.split("\n")[0];
+  const el = document.createElement("section");
+  el.className = "post";
+  el.innerHTML = `
+    <div class="post-head"><div class="post-no">${pad(k + 1)}</div><div class="post-title">${p.title}</div>
+      <div class="post-meta"><div><b>${p.date}</b>${p.time} PKT</div><div><b>${p.pillar}</b>Pillar</div><div><b>${p.goal}</b>Goal</div><div><b>${n} slides</b>4 : 5</div></div></div>
+    <div class="rail">${p.slides.map((s, i) => frame(i + 1, n, p.series, s)).join("")}</div>
+    <div class="copy-row">
+      <div><div class="lbl">Caption <em>first line ${first.length} characters ${first.length <= 125 ? "· fits before “more”" : "· too long"}</em></div><div class="cap"><span class="fold"></span><span class="rest"></span></div></div>
+      <div><div class="lbl">Hashtags <em>${p.tags.split(" ").length}</em></div><div class="tags"></div>${p.note ? `<div class="note">${p.note}</div>` : ""}<button class="btn">Copy caption + hashtags</button></div>
+    </div>`;
+  el.querySelector(".fold").textContent = first;
+  el.querySelector(".rest").textContent = p.caption.slice(first.length);
+  el.querySelector(".tags").textContent = p.tags;
+  el.querySelector(".btn").onclick = (e) => {
+    navigator.clipboard.writeText(`${p.caption}\n.\n${p.tags}`);
+    e.target.textContent = "Copied";
+    setTimeout(() => (e.target.textContent = "Copy caption + hashtags"), 1500);
+  };
+  root.appendChild(el);
+});
+
+// Export view: ?post=1&slide=2 shows only that slide, at full 1080 x 1350, for saving as an image
+const q = new URLSearchParams(location.search);
+if (q.has("post")) {
+  const p = POSTS[+q.get("post") - 1];
+  const i = +(q.get("slide") || 1);
+  document.body.innerHTML = frame(i, p.slides.length, p.series, p.slides[i - 1]);
+  document.body.style.cssText = "margin:0;background:#000;overflow:hidden";
+  const slot = document.querySelector(".slot");
+  slot.style.cssText = "width:1080px;height:1350px;box-shadow:none";
+  slot.querySelector(".slide").style.transform = "none";
+}
+</script>
+</body>
+</html>

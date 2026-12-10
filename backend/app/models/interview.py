@@ -24,7 +24,9 @@ class InterviewSession(Base):
     current_index = Column(Integer, nullable=False, default=0)
     followup_count = Column(Integer, nullable=False, default=0)
     transcript = Column(JSON, nullable=False, default=list)  # [{speaker, text, kind}]
+    pending_answer = Column(Text, nullable=True)  # first part of an answer the candidate is still giving
 
+    behaviour_weight = Column(Integer, nullable=True)  # points out of 100 for behaviour (10 to 90); empty = 50
     total_score = Column(Float, nullable=True)  # saved when the interview ends
 
     # Integrity monitoring (see services/integrity)

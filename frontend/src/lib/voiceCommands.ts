@@ -48,7 +48,7 @@ export function isCandidateSpeech(heard: string, novaLines: string): boolean {
   const nova = new Set(words(novaLines).map(stem));
   const own = h.filter((w) => !nova.has(stem(w)) && w.length > 1);
   if (h.length <= 3 && own.some((w) => /^(stop|wait|sorry|excuse)$/.test(w))) return true;
-  return own.length >= 4 && own.length / h.length >= 0.6;
+  return own.length >= 3 && own.length / h.length >= 0.5;
 }
 
 /** The last few words of a line, sized for a caption bar (like call captions). */

@@ -49,10 +49,13 @@ export default function AppHeader({ user }: { user: User | null }) {
               href={href}
               aria-current={active ? "page" : undefined}
               style={{ transitionDelay: open ? `${Math.min(i * 60, 400)}ms` : "0ms" }}
-              className={`flex items-center gap-3 rounded-xl px-3 py-2 title-4 transition duration-300 ease-out ${
-                active ? "bg-surface-3 text-white" : "text-muted hover:bg-surface-2 hover:text-white"
+              className={`relative flex items-center gap-3 rounded-xl px-3 py-2.5 title-4 transition duration-300 ease-out ${
+                active
+                  ? "bg-gradient-to-r from-accent/[0.14] to-transparent text-white"
+                  : "text-muted hover:bg-white/[0.04] hover:text-white"
               }`}
             >
+              {active && <span className="absolute inset-y-2 left-0 w-[3px] rounded-full bg-accent shadow-[0_0_12px_rgba(184,243,107,0.8)]" aria-hidden="true" />}
               <Icon size={20} weight={active ? "fill" : "regular"} className={active ? "text-accent" : ""} />
               {label}
             </Link>
@@ -63,7 +66,7 @@ export default function AppHeader({ user }: { user: User | null }) {
       <div className="mt-auto flex flex-col gap-2">
         <Link
           href="/profile"
-          className="flex items-center gap-3 rounded-xl border border-line bg-surface-2 p-2 transition duration-300 ease-out hover:bg-surface-3"
+          className="flex items-center gap-3 rounded-xl border border-white/[0.08] bg-white/[0.03] p-2 transition duration-300 ease-out hover:border-white/20 hover:bg-white/[0.06]"
         >
           <UserAvatar user={user} size={36} />
           <span className="min-w-0">
@@ -85,8 +88,18 @@ export default function AppHeader({ user }: { user: User | null }) {
   return (
     <>
       {/* Desktop side menu */}
-      <aside className="app-sidebar fixed inset-y-0 left-0 z-30 hidden w-64 flex-col gap-8 border border-line bg-surface-1 p-4 lg:flex">
-        <Logo href="/dashboard" />
+      <aside className="app-sidebar fixed inset-y-0 left-0 z-30 hidden w-64 flex-col gap-8 overflow-hidden border-r border-white/[0.08] bg-[#111111]/90 p-4 backdrop-blur-xl lg:flex">
+        <div className="pointer-events-none absolute -left-20 -top-20 h-56 w-56 rounded-full bg-accent/10 blur-3xl" aria-hidden="true" />
+        <div className="relative px-1 pt-1">
+          <Logo href="/dashboard" />
+        </div>
+        <Link
+          href="/setup"
+          className="relative flex items-center justify-center gap-2 rounded-xl bg-accent px-3 py-2.5 button-sm text-accent-ink shadow-[0_10px_30px_-12px_rgba(184,243,107,0.7)] transition hover:bg-[#C8F78A] active:scale-[0.98]"
+        >
+          <PlusCircle size={18} weight="bold" /> Start interview
+        </Link>
+        <p className="relative -mb-6 px-3 caption-3 uppercase tracking-[0.16em] text-faint">Menu</p>
         {menu}
       </aside>
 

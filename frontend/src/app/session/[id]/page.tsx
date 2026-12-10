@@ -7,7 +7,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { CheckCircle, Circle, SpeakerHigh, Warning, ShieldCheck, ScanSmiley } from "@phosphor-icons/react";
+import { BookOpen, CheckCircle, Circle, Clock, Copy, Eye, Gauge, ScanSmiley, ShieldCheck, SpeakerHigh, UserCircleMinus, Warning, ArrowsOut } from "@phosphor-icons/react";
+import type { Icon } from "@phosphor-icons/react";
 import AppHeader from "@/components/ui/AppHeader";
 import { Button } from "@/components/ui/Button";
 import NovaAvatar from "@/components/interview/NovaAvatar";
@@ -52,6 +53,26 @@ export default function Lobby() {
       .catch((err) => setError(err instanceof Error ? err.message : "Session not found."));
     interviewApi.rubric().then(setRubric).catch(() => undefined);
   }, [user, id, router]);
+
+  // How the 100 points are split: behaviour (facial activity) vs answers. Saved as the slider settles.
+  const [weight, setWeight] = useState(50);
+  const [savingWeight, setSavingWeight] = useState(false);
+  const weightTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    if (session) setWeight(session.behaviour_weight ?? 50);
+  }, [session?.session_id]); // eslint-disable-line react-hooks/exhaustive-deps
+  function changeWeight(v: number) {
+    setWeight(v);
+    if (weightTimer.current) clearTimeout(weightTimer.current);
+    weightTimer.current = setTimeout(() => {
+      setSavingWeight(true);
+      interviewApi
+        .setWeights(id, v)
+        .then((s) => setSession((old) => (old ? { ...old, behaviour_weight: s.behaviour_weight } : s)))
+        .catch(() => setWeight(session?.behaviour_weight ?? 50))
+        .finally(() => setSavingWeight(false));
+    }, 400);
+  }
 
   async function giveConsent(data: ConsentIn) {
     setSaving(true);
@@ -115,27 +136,28 @@ export default function Lobby() {
   return (
     <>
       <AppHeader user={user} />
-      <main id="main" className="mx-auto max-w-6xl px-4 py-8">
+      <main id="main" className="mx-auto max-w-6xl px-4 py-10">
         {error && <p className="mb-4 rounded-xl border border-danger/40 bg-danger/10 px-4 py-3 body-6 text-danger">{error}</p>}
 
         <div className="grid gap-6 lg:grid-cols-2">
           {/* Meet Nova */}
-          <section className="card flex flex-col items-center gap-6 p-8 text-center">
-            <NovaAvatar mood={voice.speaking ? "speaking" : "idle"} size={200} />
-            <div>
-              <p className="caption-4 text-accent">Your interviewer</p>
-              <h1 className="heading-5 mt-2">Meet Nova</h1>
-              <p className="mx-auto mt-2 max-w-md body-6 text-muted">
-                Nova is an AI interviewer. She asks questions out loud, listens to your answers, and asks follow ups
-                when you miss something, just like a real panel.
-              </p>
+          <section className="card card-glow flex flex-col items-center gap-7 self-start p-8 text-center lg:sticky lg:top-8">
+            <div className="grid-bg pointer-events-none absolute inset-0 opacity-50 [mask-image:radial-gradient(circle_at_50%_25%,black,transparent_65%)]" aria-hidden="true" />
+            <div className="relative">
+              <div className="pointer-events-none absolute inset-0 scale-125 rounded-full bg-accent/20 blur-3xl" aria-hidden="true" />
+              <NovaAvatar mood={voice.speaking ? "speaking" : "idle"} size={200} />
+            </div>
+            <div className="relative">
+              <p className="eyebrow">Your interviewer</p>
+              <h1 className="heading-4 mt-3">Meet Nova</h1>
+              <p className="mx-auto mt-2 max-w-sm body-6 text-muted">Asks out loud, listens, and follows up. Like a real panel.</p>
             </div>
 
             {session ? (
-              <div className="grid w-full grid-cols-3 gap-2">
-                <Stat label="Topic" value={session.topic} />
-                <Stat label="Level" value={session.difficulty} />
-                <Stat label="Questions" value={`${session.question_count} · ~${session.estimated_minutes} min`} />
+              <div className="relative grid w-full grid-cols-3 gap-2.5">
+                <Stat icon={BookOpen} label="Topic" value={session.topic} />
+                <Stat icon={Gauge} label="Level" value={session.difficulty} />
+                <Stat icon={Clock} label={`${session.question_count} questions`} value={`~${session.estimated_minutes} min`} />
               </div>
             ) : (
               <div className="grid w-full grid-cols-3 gap-2">
@@ -143,17 +165,14 @@ export default function Lobby() {
               </div>
             )}
 
-            <div className="w-full rounded-xl border border-line bg-surface-2 p-4 text-left">
-              <p className="title-4">How you are scored</p>
-              <div className="mt-2 flex h-2 overflow-hidden rounded-full">
-                <span className="w-1/2 bg-accent" />
-                <span className="w-1/2 bg-white" />
-              </div>
-              <div className="mt-2 flex justify-between caption-5 text-muted">
-                <span>50% behaviour: presence, eye contact, composure</span>
-                <span>50% answers</span>
-              </div>
-            </div>
+            <ScoreSplit
+              value={weight}
+              min={rubric?.min_behaviour_weight ?? 10}
+              max={rubric?.max_behaviour_weight ?? 90}
+              locked={session?.status !== "planned"}
+              saving={savingWeight}
+              onChange={changeWeight}
+            />
           </section>
 
           {/* Consent first, then device checks */}
@@ -163,16 +182,20 @@ export default function Lobby() {
             <section className="flex flex-col gap-4">
               {accommodated ? (
                 <p className="card p-4 body-6 text-muted">
-                  Accessible mode: your camera and microphone stay off. Your answers count for the full score and a
-                  recruiter reviews the interview. Browser activity is still monitored.
+                  <b className="text-white">Accessible mode.</b> Camera and mic stay off. Answers count for the full score.
                 </p>
               ) : (
                 <CameraTile videoRef={videoRef} live={live} metrics={metrics} liveScore={liveScore} />
               )}
 
-              <div className="card p-4">
-                <p className="title-4">Ready check</p>
-                <ul className="mt-2 flex flex-col gap-2">
+              <div className="card p-5">
+                <div className="flex items-center justify-between">
+                  <p className="title-3">Ready check</p>
+                  <span className={`chip ${checks.every((c) => c.ok) ? "chip-accent" : ""}`}>
+                    {checks.filter((c) => c.ok).length}/{checks.length} ready
+                  </span>
+                </div>
+                <ul className="mt-3 flex flex-col gap-2.5">
                   {checks.map((c) => (
                     <li key={c.label} className="flex items-start gap-2">
                       {c.ok ? <CheckCircle size={20} weight="fill" className="text-accent" /> : <Circle size={20} className="text-faint" />}
@@ -200,27 +223,17 @@ export default function Lobby() {
                 />
               )}
 
-              <div className="card p-4">
-                <p className="flex items-center gap-2 title-4">
-                  <ShieldCheck size={18} className="text-accent" /> Interview rules
+              <div className="card p-5">
+                <p className="flex items-center gap-2 title-3">
+                  <ShieldCheck size={18} weight="fill" className="text-accent" /> Rules
                 </p>
-                <ul className="mt-2 flex list-disc flex-col gap-1 pl-5 caption-2 text-muted">
-                  <li>
-                    Stay on this tab in full screen. If you leave, Nova asks you to return. After {integrity?.grace_seconds ?? 3} seconds,
-                    marks are deducted.
-                  </li>
-                  {!accommodated && <li>Sit alone. Another person or another voice is flagged for review.</li>}
-                  {!accommodated && (
-                    <li>
-                      Keep your eyes on the screen. The first {integrity?.free_gaze_warnings ?? 2} look away warnings are free.
-                    </li>
-                  )}
-                  <li>Copying, pasting and screenshots are blocked and recorded.</li>
-                  <li>
-                    Deductions are capped at {integrity?.cap ?? 30} points. Every event and its reason is in your report, and a
-                    recruiter can dismiss false alarms.
-                  </li>
+                <ul className="mt-3 grid gap-2 sm:grid-cols-2">
+                  <Rule icon={ArrowsOut} text={`Stay in full screen. Away over ${integrity?.grace_seconds ?? 3}s costs marks`} />
+                  {!accommodated && <Rule icon={UserCircleMinus} text="Sit alone. Other people or voices are flagged" />}
+                  {!accommodated && <Rule icon={Eye} text={`Eyes on screen. First ${integrity?.free_gaze_warnings ?? 2} look aways are free`} />}
+                  <Rule icon={Copy} text="Copy, paste and screenshots are blocked" />
                 </ul>
+                <p className="mt-3 caption-5 text-faint">Deductions are capped at {integrity?.cap ?? 30} points, and a recruiter can dismiss false alarms.</p>
               </div>
 
               {!accommodated && !live.faceVisible && (
@@ -230,7 +243,7 @@ export default function Lobby() {
                 </p>
               )}
 
-              <Button size="lg" onClick={join} disabled={!session}>
+              <Button size="lg" onClick={join} disabled={!session} className="h-14 shadow-[0_10px_30px_-10px_rgba(184,243,107,0.6)]">
                 Join interview with Nova
               </Button>
             </section>
@@ -241,12 +254,22 @@ export default function Lobby() {
   );
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
+function Stat({ icon: I, label, value }: { icon: Icon; label: string; value: string }) {
   return (
-    <div className="rounded-xl border border-line bg-surface-2 p-2">
+    <div className="flex flex-col items-center gap-1.5 rounded-2xl border border-white/[0.08] bg-white/[0.03] px-2 py-3">
+      <I size={18} weight="duotone" className="text-accent" />
+      <p className="body-4 leading-tight">{value}</p>
       <p className="caption-5 text-muted">{label}</p>
-      <p className="body-4">{value}</p>
     </div>
+  );
+}
+
+function Rule({ icon: I, text }: { icon: Icon; text: string }) {
+  return (
+    <li className="flex items-start gap-2.5 rounded-xl border border-white/[0.06] bg-white/[0.02] p-3 caption-2 text-white/80">
+      <I size={17} className="mt-px shrink-0 text-accent" />
+      {text}
+    </li>
   );
 }
 
@@ -336,6 +359,42 @@ function LivenessCheck({
           </div>
         )
       )}
+    </div>
+  );
+}
+
+/** The scoring split: behaviour vs answers, chosen by the candidate before the interview. */
+function ScoreSplit({ value, min, max, locked, saving, onChange }: {
+  value: number; min: number; max: number; locked: boolean; saving: boolean; onChange: (v: number) => void;
+}) {
+  const answers = 100 - value;
+  return (
+    <div className="relative w-full rounded-2xl border border-white/[0.08] bg-white/[0.03] p-4 text-left">
+      <div className="flex items-center justify-between">
+        <p className="title-4">How you are scored</p>
+        <span className="caption-4 text-faint">{locked ? "Fixed for this interview" : saving ? "Saving…" : "Drag to adjust"}</span>
+      </div>
+      <div className="mt-3 flex h-2 gap-1 overflow-hidden rounded-full" aria-hidden="true">
+        <span className="rounded-full bg-accent transition-[width] duration-200" style={{ width: `${value}%` }} />
+        <span className="flex-1 rounded-full bg-white/80" />
+      </div>
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={5}
+        value={value}
+        disabled={locked}
+        onChange={(e) => onChange(Number(e.target.value))}
+        aria-label="Share of the score for facial behaviour"
+        aria-valuetext={`${value}% behaviour, ${answers}% answers`}
+        className="score-range mt-3 w-full disabled:opacity-40"
+      />
+      <div className="mt-1.5 flex justify-between caption-4">
+        <span className="text-accent">{value}% Behaviour</span>
+        <span className="text-white/80">{answers}% Answers</span>
+      </div>
+      <p className="mt-2 caption-4 text-faint">Choose before you join. It stays fixed during the interview.</p>
     </div>
   );
 }

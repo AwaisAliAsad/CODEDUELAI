@@ -12,6 +12,10 @@ os.environ["CHROMA_PATH"] = f"{_TMP}/chroma"
 os.environ["UPLOAD_DIR"] = f"{_TMP}/uploads"
 os.environ["LLM_ENABLED"] = "false"
 os.environ["INTEGRITY_KEY"] = "test-integrity-key"
+# Never call a real AI API from tests, even when backend/.env has a key
+os.environ["AI_API_KEY"] = ""
+os.environ["OPENAI_API_KEY"] = ""
+os.environ["AI_PROVIDER"] = "openai"
 
 
 @pytest.fixture(scope="session")

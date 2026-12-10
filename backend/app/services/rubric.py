@@ -1,9 +1,9 @@
 """
 CodeDuel AI interview rubric (documented in docs/RUBRIC.md).
 
-Total = 100 points, split into two equal halves:
+Total = 100 points, split into two halves (50 / 50 by default; the candidate can move it between 10 / 90 and 90 / 10 before the interview):
 
-  Behaviour (facial activity)  50 points   <- evaluation committee requirement (at least 50 percent)
+  Behaviour (facial activity)  50 points   <- default share
       Face presence            20
       Eye contact              15
       Composure & engagement   15
@@ -18,7 +18,7 @@ behaviourally anchored rating scale (BARS). Each level has a written
 descriptor, so a score can always be explained to the student.
 """
 
-from typing import Dict, List
+from typing import Dict, List, Optional, Tuple
 
 from app.services.integrity.catalog import public_catalog
 
@@ -119,6 +119,18 @@ RUBRIC: List[Dict] = [
 BEHAVIOUR_WEIGHT = sum(c["weight"] for c in RUBRIC if c["group"] == "behaviour")  # 50
 ANSWER_WEIGHT = sum(c["weight"] for c in RUBRIC if c["group"] == "answer")        # 50
 
+# Before the interview starts the candidate can move points between behaviour and answers.
+# Both halves always keep at least 10 points, so neither part of the interview is ignored.
+MIN_BEHAVIOUR_WEIGHT = 10
+MAX_BEHAVIOUR_WEIGHT = 90
+
+
+def split_for(behaviour_weight: Optional[int]) -> Tuple[int, int]:
+    """(behaviour points, answer points) out of 100 for a session; the default is 50 / 50."""
+    b = BEHAVIOUR_WEIGHT if behaviour_weight is None else int(behaviour_weight)
+    b = max(MIN_BEHAVIOUR_WEIGHT, min(MAX_BEHAVIOUR_WEIGHT, b))
+    return b, 100 - b
+
 
 def level_for(score: float) -> int:
     """Index (0 to 3) of the BARS level a 0 to 100 score falls in."""
@@ -129,19 +141,25 @@ def level_for(score: float) -> int:
     return index
 
 
-def score_criteria(raw: Dict[str, float]) -> List[Dict]:
-    """Turn raw 0 to 100 criterion scores into weighted, explained results."""
+def score_criteria(raw: Dict[str, float], behaviour_weight: Optional[int] = None) -> List[Dict]:
+    """Turn raw 0 to 100 criterion scores into weighted, explained results.
+
+    behaviour_weight moves points between the two halves; each criterion keeps its share of its half.
+    """
+    b, a = split_for(behaviour_weight)
+    scale = {"behaviour": b / BEHAVIOUR_WEIGHT, "answer": a / ANSWER_WEIGHT}
     results = []
     for c in RUBRIC:
         score = round(raw.get(c["key"], 0.0), 1)
         lvl = level_for(score)
+        weight = round(c["weight"] * scale[c["group"]], 1)
         results.append({
             "key": c["key"],
             "group": c["group"],
             "label": c["label"],
-            "weight": c["weight"],
+            "weight": weight,
             "score": score,
-            "points": round(score * c["weight"] / 100, 1),
+            "points": round(score * weight / 100, 1),
             "level": LEVELS[lvl]["name"],
             "level_index": lvl,
             "descriptor": c["levels"][lvl],
@@ -154,6 +172,8 @@ def public_rubric() -> Dict:
         "levels": LEVELS,
         "behaviour_weight": BEHAVIOUR_WEIGHT,
         "answer_weight": ANSWER_WEIGHT,
+        "min_behaviour_weight": MIN_BEHAVIOUR_WEIGHT,
+        "max_behaviour_weight": MAX_BEHAVIOUR_WEIGHT,
         "criteria": RUBRIC,
         "integrity": public_catalog(),
     }

@@ -42,3 +42,8 @@ test("captions show only the latest words", () => {
   assert.equal(captionTail("one two three", 5), "one two three");
   assert.equal(captionTail("a b c d e f g", 3), "… e f g");
 });
+
+test("an answer that reuses the question's words is not mistaken for Nova's echo", () => {
+  const question = "Okay, switching gears. What does it mean for a method to be overridden in a subclass?";
+  assert.ok(isCandidateSpeech("overriding means the subclass gives its own version of a method that the parent already has", question));
+});

@@ -24,7 +24,13 @@ class SessionOut(BaseModel):
     estimated_minutes: int
     status: str
     total_score: Optional[float] = None
+    behaviour_weight: int = 50
     created_at: datetime
+
+
+class WeightsIn(BaseModel):
+    """Share of the 100 points given to behaviour; the rest goes to the answers."""
+    behaviour_weight: int = Field(..., ge=10, le=90)
 
 
 class ChatRequest(BaseModel):

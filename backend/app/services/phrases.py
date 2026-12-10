@@ -30,6 +30,16 @@ POOLS: Dict[str, Sequence[str]] = {
         "The plan is simple: one {topic} question, {level} level. I care more about how you think than about perfect wording, so talk me through it. You can ask for a hint any time.",
         "I've got one {topic} question for you, pitched at {level} level. Take your time, and feel free to ask me to repeat it or give you a nudge.",
     ],
+    "ask_intro": [
+        "Before we start, tell me a little about yourself. What's your name, what are you studying, and what kind of role are you aiming for?",
+        "Before we dive in, I'd love to know you a bit. Could you introduce yourself: your name, your studies, and what you'd like to do next?",
+        "To begin, why don't you tell me about yourself? Your name, where you're studying, and what you're working towards.",
+    ],
+    "intro_thanks": [
+        "Nice to meet you, {name}. Thanks for sharing that.",
+        "Great, thanks {name}. It's good to know a bit about you.",
+        "Lovely to meet you, {name}. Thanks for the introduction.",
+    ],
     "first_lead": [
         "Let's start.",
         "Okay, let's jump in.",
@@ -176,11 +186,15 @@ POOLS: Dict[str, Sequence[str]] = {
         "Good to have you back, {name}. Back to question {number}.",
     ],
     "closing": [
-        "That was the last question. Thanks for your time, {name}.",
-        "And that's the end of the interview. Thank you, {name}.",
-        "That wraps it up, {name}. Thanks for talking with me today.",
-        "That's everything from me, {name}. Thanks for your time.",
-        "We're done, {name}. Thank you for taking the interview.",
+        "That was the last question. Thank you so much for your time today, {name}, it was really nice talking with you.",
+        "And that's the end of the interview, {name}. Thanks for walking me through your thinking, I enjoyed it.",
+        "That wraps it up, {name}. Thanks for talking with me today, you handled it well.",
+        "That's everything from me, {name}. Thank you for your time, it was a pleasure.",
+    ],
+    "goodbye": [
+        "Best of luck with your preparation. Take care, goodbye!",
+        "Keep practising and you'll do great. All the best, goodbye!",
+        "Good luck with your interviews ahead. Take care!",
     ],
     "closing_tail": [
         "Click End interview whenever you're ready and I'll prepare your report.",

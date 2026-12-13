@@ -44,8 +44,7 @@ on without starting over. Last updated: 13 Dec 2026.
 - Git repo: `/Users/awais/DISK D/CUI'27 (BSCS)/Fyp/fyp implementation/`
 - GitHub: `https://github.com/AwaisAliAsad/CODEDUELAI`, branch `main`.
   - `voice-scoring-ui-update` also exists. It was fast-forwarded into `main` at commit `8167b3c`.
-- **Uncommitted right now:** all work after `8167b3c`, listed in §9. It is not pushed. Ask Awais
-  before committing.
+- Everything is committed and pushed to `main`; the latest work is commit `d1666c1` (listed in §9).
 - Launch config for the Claude desktop preview: `Fyp/.claude/launch.json`
   - `backend`: `cd "fyp implementation/backend" && ANONYMIZED_TELEMETRY=False .venv/bin/uvicorn app.main:app --port 8000`
   - `frontend`: `cd "fyp implementation/frontend" && npm run dev` (port 3000)
@@ -245,7 +244,7 @@ Choosing and falling back:
 - The marketing HTML pages in `frontend/public` are committed but are not app pages. Ask before
   removing them.
 
-## 9. Uncommitted changes since commit 8167b3c (not pushed)
+## 9. Latest changes (commit d1666c1, pushed to main)
 
 - `backend/app/services/interviewer.py`:
   - MOVE_ON / CANT_HEAR / WRAP_UP / NEXT_TALK guards and `_strip_questions`;

@@ -12,6 +12,8 @@ Three jobs:
 Used only when an API key is set (AI_PROVIDER / AI_API_KEY in .env). Every call has a timeout and raises GPTError
 on any failure, so the caller falls back to the offline RAG interviewer.
 Scores never come from GPT: the published rubric is computed locally (evaluator.py).
+judge_concepts() only says which key concepts an answer explains, each with a quote from the
+answer as evidence; the quote is checked against the answer before it counts.
 """
 
 import json
@@ -508,12 +510,42 @@ def transcribe(audio: bytes, filename: str, content_type: str, hint: str = "") -
 INTRO_SYSTEM = """You are Nova, a warm senior software engineer starting a live spoken mock interview over a video call.
 You asked the candidate to introduce themselves (name, studies, goals). Their words come from speech recognition and may contain mis-heard words.
 Decide the "intent":
-- "intro": they introduced themselves, even briefly, or said they'd rather skip it. Reply warmly and personally in one or two short sentences: greet them by the name they gave (else the account name), and react to one specific thing they said (their studies, university, goal). Do not ask any question; the system asks the first interview question right after your line.
+- "intro": they introduced themselves, even briefly, or said they'd rather skip it. Reply warmly and personally in one or two short sentences: greet them by candidate_account_name only (speech recognition often mis-hears names, so never use a name heard in their words), and react to one specific thing they clearly said (their studies, university, goal). If a word looks mis-heard, leave it out rather than guess (never invent a subject, degree or plan they did not say). Do not ask any question; the system asks the first interview question right after your line.
 - "incomplete": only the start of an introduction ("my name is", "so I am"), and already_waited is false. Reply only "Mm-hmm, go on." or similar.
 - "repeat": they could not hear you or asked you to repeat. Say the request again in other words.
 - "question": they asked you something (about you, the interview, how long it is). Answer in one sentence, then ask them again to introduce themselves.
 Spoken English: short, natural, contractions, no lists or emojis. Never invent facts about them.
 Reply with JSON only: {"intent": "...", "say": "..."}"""
+
+
+JUDGE_SYSTEM = """You check a spoken interview answer against a list of key concepts.
+The answer comes from speech recognition, so ignore grammar and mis-heard words; judge the meaning.
+A concept is covered only if the candidate explains it correctly in their own words.
+Naming it without explaining it, repeating words from the question, or saying something wrong does not count.
+Return JSON: {"covered": [{"concept": "<exact concept name>", "quote": "<the candidate's words that show it, copied exactly, 3 to 20 words>"}]}
+Return {"covered": []} when nothing is covered."""
+
+
+def judge_concepts(question: str, concepts: List[Dict], answer: str) -> List[str]:
+    """Names of the concepts the answer explains, each backed by a quote found in the answer. Raises GPTError."""
+    names = [c["name"] for c in concepts]
+    data = _chat_json(JUDGE_SYSTEM, json.dumps({
+        "question": question,
+        "concepts": [{"name": c["name"], "meaning": c.get("note", "")} for c in concepts],
+        "answer": answer,
+    }, ensure_ascii=False), max_tokens=300, timeout=JUDGE_TIMEOUT_S, temperature=0.0, fast=True)
+    plain = lambda t: re.sub(r"[^a-z0-9]+", " ", str(t).lower()).strip()
+    said = f" {plain(answer)} "
+    out = []
+    for item in data.get("covered") or []:
+        name, quote = (item or {}).get("concept"), plain((item or {}).get("quote", ""))
+        # Evidence must really be in the answer: the model cannot credit words the candidate never said
+        if name in names and name not in out and len(quote.split()) >= 3 and f" {quote} " in said:
+            out.append(name)
+    return out
+
+
+JUDGE_TIMEOUT_S = 6.0
 
 
 def intro_turn(state: Dict) -> Dict:

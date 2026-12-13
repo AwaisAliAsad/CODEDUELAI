@@ -9,7 +9,7 @@ These three feed the "Answer quality" half of the rubric (see rubric.py).
 """
 
 import re
-from typing import Dict, List
+from typing import Optional, Dict, List
 
 from app.models.question import Question
 from app.services import rag
@@ -55,13 +55,20 @@ def _chunks(text: str) -> List[str]:
     return out
 
 
-def concept_coverage(question: Question, answer: str) -> Dict:
-    """Check each key concept two ways: by keyword/alias, then by meaning."""
+def concept_coverage(question: Question, answer: str, judged: Optional[List[str]] = None) -> Dict:
+    """
+    Check each key concept: by keyword/alias, by meaning, and (when the AI interviewer is on)
+    by its judgement, which only counts with a quote that is really in the answer.
+    """
     text = f" {_normalise(answer)} "
+    asked = f" {_normalise(question.prompt)} "
+    have_judge = judged is not None
+    judged = set(judged or [])
     covered, missing = [], []
     for concept in question.concepts:
-        phrases = [concept["name"], *concept.get("aliases", [])]
-        if any(f" {_normalise(p).strip()} " in text for p in phrases):
+        # Words already in the question do not count: repeating "O(1)" back does not explain it
+        phrases = [p for p in [concept["name"], *concept.get("aliases", [])] if f" {_normalise(p).strip()} " not in asked]
+        if concept["name"] in judged or any(f" {_normalise(p).strip()} " in text for p in phrases):
             covered.append(concept["name"])
         else:
             missing.append(concept)
@@ -70,7 +77,9 @@ def concept_coverage(question: Question, answer: str) -> Dict:
     # Each sentence (or piece of a long one) can earn at most ONE concept: the concept it is closest to.
     # (Without this, one general sentence on the topic would match every concept.)
     sentences = _chunks(answer)
-    if missing and sentences:
+    # Skipped when the judge ran: it reads the whole meaning, and a loose sentence match would
+    # credit wrong answers that merely sound like the topic
+    if missing and sentences and not have_judge:
         sentence_vecs = rag.embed(sentences)
         concept_vecs = rag.embed([f"{c['name']}: {c['note']}" for c in question.concepts])
         sims = sentence_vecs @ concept_vecs.T  # sentences x all concepts
@@ -131,8 +140,8 @@ def communication_score(answer: str, similarity: float) -> float:
     return round(min(100.0, score), 1)
 
 
-def evaluate(question: Question, answer: str) -> Dict:
-    coverage = concept_coverage(question, answer)
+def evaluate(question: Question, answer: str, judged: Optional[List[str]] = None) -> Dict:
+    coverage = concept_coverage(question, answer, judged)
     similarity = similarity_score(question, answer)
     return {
         "concept_score": coverage["concept_score"],

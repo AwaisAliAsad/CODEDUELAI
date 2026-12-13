@@ -239,7 +239,7 @@ export const AUDIO_RULES = {
   noiseFactor: 3,
   otherSpeechMs: 1500,
   windowMs: 3000,
-  novaTailMs: 1000, // ignore the room echo just after Nova stops speaking
+  novaTailMs: 2000, // ignore the room echo just after Nova stops speaking
   pitchDiff: 0.35,
   baselineMin: 10,
   cooldownMs: 20_000,

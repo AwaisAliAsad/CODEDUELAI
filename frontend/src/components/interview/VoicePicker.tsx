@@ -66,8 +66,9 @@ export default function VoicePicker() {
       if (family === "device") {
         setPlaying(k);
         setLoading(k);
-        const ok = await previewDeviceVoice(id, SAMPLE, () => setLoading(null));
-        if (!ok) setError("This browser could not load the on-device voice. Try Chrome on a laptop.");
+        const result = await previewDeviceVoice(id, SAMPLE, () => setLoading(null));
+        if (result === "failed") setError("This browser could not load the on-device voice. Try Chrome on a laptop.");
+        if (result === "slow") setError("The voice is still getting ready. Press play again in a few seconds.");
         setPlaying((p) => (p === k ? null : p));
         return;
       }

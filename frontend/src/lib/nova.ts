@@ -29,10 +29,14 @@ let generation = 0; // bumped on every new line and on stop, so late audio from 
 
 /** If Kokoro has not produced audio by then, the browser voice is used instead. */
 const FIRST_AUDIO_TIMEOUT_MS = 5000;
-/** Kokoro on a slow CPU can take longer for its first words; waiting keeps one voice instead of switching. */
-const FIRST_DEVICE_AUDIO_TIMEOUT_MS = 9000;
-/** A later sentence that never arrives must not leave Nova "speaking" forever (the mic would ignore the candidate). */
-const NEXT_AUDIO_TIMEOUT_MS = 4000;
+/** Kokoro on a slow CPU can take a while for its first words of a line. */
+const FIRST_DEVICE_AUDIO_TIMEOUT_MS = 8000;
+/**
+ * A next sentence that is this late means the on-device voice has stalled (it shares the
+ * machine with the camera checks). A person never stops mid-sentence, so Nova finishes the
+ * line at once with the backup voice and keeps that voice for the rest of the interview.
+ */
+const NEXT_AUDIO_TIMEOUT_MS = 2500;
 
 /** Loudest sample in a clip. Some GPU and driver combinations make Kokoro output pure silence. */
 export function peakLevel(buffer: AudioBuffer): number {
@@ -57,7 +61,11 @@ const SETUPS = [
 
 /** Load the Kokoro voice once per visit (about 90 to 160 MB, cached by the browser). */
 export function loadVoice(): Promise<any> {
-  if (ttsPromise) return ttsPromise;
+  // Loaded before: a voice switched off in an earlier interview (it stalled) gets a fresh chance
+  if (ttsPromise) return ttsPromise.then((engine) => {
+    if (engine && !tts && !cloud) tts = engine;
+    return engine;
+  });
   VOICE = deviceVoice();
   ttsPromise = (async () => {
     try {
@@ -137,14 +145,17 @@ function applyChosenDeviceVoice() {
   if (want !== VOICE) setDeviceVoice(want);
 }
 
-/** Play a sample line in one Kokoro voice. Resolves when it ends (false if the voice could not load). */
-export async function previewDeviceVoice(id: string, text: string, onCaption?: CaptionFn): Promise<boolean> {
+/**
+ * Play a sample line in one Kokoro voice. Resolves when it ends:
+ * "ok", "slow" (loaded but not ready in time, try again) or "failed" (cannot run in this browser).
+ */
+export async function previewDeviceVoice(id: string, text: string, onCaption?: CaptionFn): Promise<"ok" | "slow" | "failed"> {
   stopNova();
   const engine = await loadVoice();
-  if (!engine) return false;
+  if (!engine) return "failed";
   previewVoice = id;
   try {
-    return (await speakNova(text, onCaption)) === "";
+    return (await speakNova(text, onCaption)) === "" ? "ok" : "slow";
   } finally {
     previewVoice = null;
   }
@@ -303,6 +314,7 @@ interface Job {
   wake: (() => void)[];
 }
 const jobs = new Map<string, Job>();
+const jobVoice = new Map<string, string>(); // the Kokoro voice each prepared line was made in
 
 function startCloudJob(text: string): Job {
   const pieces = speechPieces(text);
@@ -333,6 +345,9 @@ function startCloudJob(text: string): Job {
 function startJob(text: string): Job {
   if (cloud) return startCloudJob(text);
   applyChosenDeviceVoice();
+  // Name the voice on every request: HeadTTS otherwise uses whatever voice was set last
+  // (a sample played on the setup page could leave its voice behind)
+  const voice = previewVoice ?? deviceVoice();
   const job: Job = { chunks: [], silent: 0, done: false, wake: [] };
   const notify = () => job.wake.splice(0).forEach((w) => w());
   const onAudio = (message: any) => {
@@ -345,7 +360,7 @@ function startJob(text: string): Job {
   // Piece by piece, short first piece: Nova starts talking as soon as the first few words are ready
   const engine = tts;
   (async () => {
-    for (const piece of speechPieces(text)) await engine.synthesize({ input: piece }, onAudio);
+    for (const piece of speechPieces(text)) await engine.synthesize({ input: piece, voice }, onAudio);
   })()
     .catch((err: unknown) => console.warn("Kokoro speech failed", err))
     .finally(() => {
@@ -370,6 +385,7 @@ export function prefetchNova(texts: string[]) {
   if (!voiceReady()) return;
   texts.forEach((t) => {
     if (t && !jobs.has(t)) jobs.set(t, startJob(t));
+    jobVoice.set(t, deviceVoice());
   });
 }
 
@@ -389,18 +405,24 @@ export async function speakNova(text: string, onCaption?: CaptionFn): Promise<st
     }
     if (audioCtx!.state !== "running") return text; // the browser blocked audio (no click on this page yet)
 
-    const job = jobs.get(text) ?? startJob(text);
+    // A line prepared earlier in another voice is made again in the chosen one
+    const want = previewVoice ?? deviceVoice();
+    const ready = !cloud && jobVoice.get(text) !== want ? undefined : jobs.get(text);
+    const job = ready ?? startJob(text);
     jobs.delete(text);
-    const first = await Promise.race([
-      chunkAt(job, 0),
-      new Promise<null>((r) => setTimeout(() => r(null), job.texts ? FIRST_AUDIO_TIMEOUT_MS : FIRST_DEVICE_AUDIO_TIMEOUT_MS)),
-    ]);
+    jobVoice.delete(text);
+    // A voice sample on the setup page may wait longer: nothing else is waiting on it
+    const sample = previewVoice !== null;
+    const firstWait = job.texts ? FIRST_AUDIO_TIMEOUT_MS : sample ? 30_000 : FIRST_DEVICE_AUDIO_TIMEOUT_MS;
+    const nextWait = sample ? 10_000 : NEXT_AUDIO_TIMEOUT_MS;
+    const first = await Promise.race([chunkAt(job, 0), new Promise<null>((r) => setTimeout(() => r(null), firstWait))]);
     if (!first) {
       if (job.done && job.silent > 0) {
         console.warn("Kokoro produced silence, switching to the browser voice");
         tts = null; // stop using it for the rest of the visit
-      } else {
-        console.warn("Voice too slow, using browser voice for this line");
+      } else if (!job.texts && !sample) {
+        console.warn("On-device voice too slow, using the browser voice from now on");
+        tts = null; // one switch for good, never back and forth
       }
       return text;
     }
@@ -409,7 +431,7 @@ export async function speakNova(text: string, onCaption?: CaptionFn): Promise<st
     let played = 0;
     const allWords = text.split(/\s+/).filter(Boolean);
     const next = (i: number) =>
-      Promise.race([chunkAt(job, i), new Promise<null>((r) => setTimeout(() => r(null), NEXT_AUDIO_TIMEOUT_MS))]);
+      Promise.race([chunkAt(job, i), new Promise<null>((r) => setTimeout(() => r(null), nextWait))]);
     for (let i = 0, chunk: AudioBuffer | null = first; chunk && gen === generation; chunk = await next(++i)) {
       let piece: string;
       if (job.texts) {
@@ -433,7 +455,8 @@ export async function speakNova(text: string, onCaption?: CaptionFn): Promise<st
     }
     if (gen === generation && !job.texts && !job.done && played < allWords.length) {
       // Kokoro was too slow with the next sentence: the rest is said by the backup voice, never skipped
-      console.warn("Voice too slow mid-line, finishing the line with the browser voice");
+      console.warn("On-device voice stalled mid-line, using the browser voice from now on");
+      if (!sample) tts = null;
       return allWords.slice(played).join(" ");
     }
     onCaption?.(text);
@@ -441,6 +464,17 @@ export async function speakNova(text: string, onCaption?: CaptionFn): Promise<st
   } catch (err) {
     console.warn("Voice failed", err);
     return text;
+  }
+}
+
+/**
+ * The on-device voice could not say a line even after a retry: stop using it for the rest of
+ * the visit, so every later line uses the same backup voice (one switch, never back and forth).
+ */
+export function giveUpDeviceVoice() {
+  if (!cloud && tts) {
+    console.warn("On-device voice keeps failing, using the browser voice for the rest of the interview");
+    tts = null;
   }
 }
 

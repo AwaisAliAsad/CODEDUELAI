@@ -32,6 +32,7 @@ def gpt_on(monkeypatch):
         return out
 
     monkeypatch.setattr(gpt, "generate_questions", fake_questions)
+    monkeypatch.setattr(gpt, "judge_concepts", lambda question, concepts, answer: [])
     return monkeypatch
 
 
@@ -228,3 +229,64 @@ def test_voice_daily_limit_keeps_one_voice_per_interview(monkeypatch, tmp_path):
     gpt._quota_hit(120, used=3596)  # Groq says the day's limit is reached, and how much it counted
     assert gpt.voice_left() == 4
     assert gpt._quota["blocked_until"] > 0
+
+
+def _state_q(client, sid, headers):
+    return client.get(f"/api/interview/session/{sid}", headers=headers).json()
+
+
+def test_hint_then_move_on_really_moves_on(client, candidate, gpt_on):
+    sid, first = _start(client, candidate, count=3)
+    _turn(gpt_on, intent="hint", action="stay", say="The idea is a child class replaces the parent's method. Let's move on.")
+    r = client.post(f"/api/interview/session/{sid}/chat", headers=candidate,
+                    json={"message": "I don't know, can you give me a hint or can we move on to the next question?"}).json()
+    assert r["state"]["question_index"] == 1
+    assert r["messages"][-1]["kind"] == "question"
+
+
+def test_can_you_hear_me_repeats_the_real_question_only(client, candidate, gpt_on):
+    sid, first = _start(client, candidate, count=3)
+    question = first["messages"][-1]["text"]
+    _turn(gpt_on, intent="cant_hear", action="stay", say="Yes! Let's move on. So, what is polymorphism?")
+    r = client.post(f"/api/interview/session/{sid}/chat", headers=candidate, json={"message": "Hello, can you hear me?"}).json()
+    line = r["messages"][-1]["text"]
+    assert "polymorphism" not in line.lower()
+    assert r["state"]["question_index"] == 0
+    assert line.endswith(r["state"]["prompt"]) or r["state"]["prompt"] in line or question.split("?")[0][-20:] in line
+
+
+def test_no_wrap_up_while_questions_are_left(client, candidate, gpt_on):
+    sid, _ = _start(client, candidate, count=3)
+    _turn(gpt_on, intent="answer", action="next_question", say="Exactly right. That's a wrap for the questions.")
+    r = client.post(f"/api/interview/session/{sid}/chat", headers=candidate, json={"message": "fresh1 word 0 fresh1 word 1 fresh1 word 2"}).json()
+    assert all("wrap" not in m["text"].lower() for m in r["messages"] if m["speaker"] == "AI")
+    assert r["messages"][-1]["kind"] == "question"
+
+
+def test_cant_hear_during_intro_asks_again_not_go_on(client, candidate, gpt_on):
+    sid = client.post("/api/interview/setup", headers=candidate, json={"topic": "OOP", "difficulty": "Easy", "question_count": 1}).json()["session_id"]
+    client.post(f"/api/interview/session/{sid}/consent", headers=candidate, json=CONSENT)
+    client.post(f"/api/interview/session/{sid}/start", headers=candidate)
+    gpt_on.setattr(gpt, "intro_turn", lambda state: {"intent": "incomplete", "say": "Mm-hmm, go on."})
+    r = client.post(f"/api/interview/session/{sid}/chat", headers=candidate, json={"message": "No, I can't hear you. Why did you stop speaking?"}).json()
+    line = r["messages"][-1]["text"]
+    assert "go on" not in line.lower() and line.startswith("Sorry about that.")
+
+
+def test_concept_judge_needs_a_real_quote(monkeypatch):
+    concepts = [{"name": "ordering property", "note": "left smaller, right larger"}, {"name": "balanced tree", "note": "log height"}]
+    answer = "So a BST keeps the smaller items on the left side and the larger items on the right side."
+    monkeypatch.setattr(gpt, "_chat_json", lambda *a, **k: {"covered": [
+        {"concept": "ordering property", "quote": "the smaller items on the left side and the larger items"},
+        {"concept": "balanced tree", "quote": "the tree stays balanced"},  # never said: must not count
+    ]})
+    assert gpt.judge_concepts("What is a BST?", concepts, answer) == ["ordering property"]
+
+
+def test_repeating_question_words_is_not_coverage():
+    from types import SimpleNamespace
+    from app.services import evaluator
+    q = SimpleNamespace(prompt="What does O(1) access time mean?", concepts=[
+        {"name": "constant time", "aliases": ["o(1)"], "note": "same steps no matter the size"}])
+    assert evaluator.concept_coverage(q, "O 1 means it runs again and again", judged=[])["covered"] == []
+    assert evaluator.concept_coverage(q, "anything", judged=["constant time"])["covered"] == ["constant time"]

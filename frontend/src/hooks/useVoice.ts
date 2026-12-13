@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { interviewApi } from "@/lib/api";
 import { getVoiceChoice } from "@/lib/voicePref";
-import { CaptionFn, enableCloudVoice, loadVoice, prefetchNova, revealWords, speakNova, stopNova, voiceReady, waitForVoice } from "@/lib/nova";
+import { CaptionFn, enableCloudVoice, giveUpDeviceVoice, loadVoice, prefetchNova, revealWords, speakNova, stopNova, voiceReady, waitForVoice } from "@/lib/nova";
 import { endOfTurnMs } from "@/lib/turnTaking";
 import { isCandidateSpeech } from "@/lib/voiceCommands";
 import { AnswerRecorder, isEcho, pickTranscript } from "@/lib/whisper";
@@ -28,8 +28,11 @@ const WHISPER_MIN_WORDS = 5; // "repeat", "skip", "I don't know": the browser's 
 const ECHO_TAIL_MS = 1500;
 const VOICE_LOAD_WAIT_MS = 12_000;
 
-/** Longest a line may take before Nova is stopped, so she can never stay "speaking" forever. */
-const lineLimitMs = (text: string) => 12_000 + text.split(/\s+/).length * 700;
+/**
+ * Longest a line may take before Nova is stopped, so she can never stay "speaking" forever.
+ * A last safety net only: a stalled voice is already handed to the backup voice within seconds.
+ */
+const lineLimitMs = (text: string) => 15_000 + text.split(/\s+/).length * 800;
 
 /** speakNova, but stopped after `ms`: the line counts as said and the interview moves on. */
 async function withLimit(p: Promise<string>, ms: number): Promise<string> {
@@ -177,15 +180,9 @@ export function useVoice(onAnswer: (text: string) => void, onInterrupt?: () => v
         before = text.slice(0, Math.max(0, text.length - rest.length)).trim();
         text = rest;
       }
-      // The natural voice dropped out for good: say the rest with Kokoro if it is ready by now
-      if (voiceReady()) {
-        const show = onCaption;
-        const caption: CaptionFn | undefined = show && ((s) => show(`${before} ${s}`.trim()));
-        setTalking(true, line);
-        const left = await withLimit(speakNova(text, caption), lineLimitMs(text));
-        setTalking(false);
-        if (!left) return;
-      }
+      if (myTurn !== speakTurn.current) return; // stopped meanwhile: say nothing more
+      // The voice stalled: finish the line straight away with the backup voice, and keep it
+      giveUpDeviceVoice();
     }
     const fullCaption = onCaption;
     onCaption = fullCaption && ((s) => fullCaption(`${before} ${s}`.trim()));

@@ -6,13 +6,9 @@
  */
 
 /**
- * One set of microphone settings for every stream the interview opens.
- *
- * echoCancellation is off on purpose: on macOS, a page that captures the mic with echo
- * cancellation turns on the system's voice processing, which turns other sound down
- * almost to nothing, so Nova "speaks" but cannot be heard on laptop speakers. Nova's own
- * voice coming back through the mic is filtered in software instead (see isEcho and
- * isCandidateSpeech). The same settings everywhere also let Chrome share one capture.
+ * One set of microphone settings for every stream the interview opens, so Chrome shares a
+ * single capture. Echo cancellation stays on: on laptop speakers Nova's voice would otherwise
+ * come back through the mic, interrupt her and be mistaken for another person.
  */
 export const MIC_CONSTRAINTS: MediaTrackConstraints = {
   echoCancellation: false,

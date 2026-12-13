@@ -17,6 +17,7 @@ Scores always come from the local evaluator, never from GPT.
 
 import logging
 import re
+from concurrent.futures import ThreadPoolExecutor
 from typing import Dict, List
 
 from sqlalchemy.orm import Session
@@ -207,6 +208,14 @@ def _intro_reply(db: Session, session: InterviewSession, user: User, message: st
         intent = "repeat" if re.search(INTENTS["repeat"], full.lower()) else "intro"
         turn = {"intent": intent, "say": _p(session, "intro_thanks", name=first_name) if intent == "intro" else ""}
 
+    if CANT_HEAR.search(full) or re.search(INTENTS["repeat"], full.lower()):
+        # "I can't hear you", "why did you stop?": never "go on", say sorry and ask again
+        session.pending_answer = None
+        opener = "Yes, I can hear you." if re.search(r"can you hear me|are you there|^\W*hello", full, re.I) else "Sorry about that."
+        _say(session, out, "AI", f"{opener} {ask}", "reply")
+        db.commit()
+        return {"messages": out, "state": _state(session, questions, "answering", ask), "evaluation": None}
+
     if turn["intent"] == "incomplete" and not session.pending_answer:
         session.pending_answer = full
         _say(session, out, "AI", turn["say"] or "Mm-hmm, go on.", "ack")
@@ -394,6 +403,22 @@ def reply(db: Session, session: InterviewSession, user: User, message: str) -> D
     return {"messages": out, "state": state, "evaluation": scores}
 
 
+_JUDGES = ThreadPoolExecutor(max_workers=4)
+
+MOVE_ON = re.compile(
+    r"\b(move on|moving on|next question|skip( it| this| that)?|let'?s go next|go to the next|final question|last question|pass on this)\b", re.I
+)
+CANT_HEAR = re.compile(r"\b(can you hear me|are you there|hello\??$|you stopped|why did you stop|stopped (while )?speaking|you cut off)\b", re.I)
+WRAP_UP = re.compile(r"\b(that'?s a wrap|wrap(s)? (it )?up|that'?s all (the|my) questions|no more questions|that covers it|we'?re done|final question|last question)\b", re.I)
+NEXT_TALK = re.compile(r"\b(let'?s move on|moving on|move right along|next question|let'?s jump|switch gears|on to the next)\b", re.I)
+
+
+def _strip_questions(text: str) -> str:
+    """Drop sentences that ask something: only the interview plan decides what Nova asks."""
+    parts = re.split(r"(?<=[.!?])\s+", text.strip())
+    return " ".join(p for p in parts if not p.rstrip().endswith("?")).strip()
+
+
 def _gpt_reply(db: Session, session: InterviewSession, user: User, message: str, questions: List[Question]) -> Dict:
     """One turn with GPT-4o as the interviewer. Raises GPTError before changing anything."""
     q = questions[session.current_index]
@@ -405,6 +430,11 @@ def _gpt_reply(db: Session, session: InterviewSession, user: User, message: str,
     asked_followups = [m["text"] for m in transcript if m["kind"] in ("followup", "verify")]
     followups_left = 0 if verify else max(0, MAX_FOLLOWUPS - session.followup_count)
     has_next = session.current_index + 1 < len(questions)
+
+    # Judge the answer's concepts alongside Nova's reply, so it adds no waiting time
+    judge = None
+    if not verify and len(full.split()) >= 5:
+        judge = _JUDGES.submit(gpt.judge_concepts, q.prompt, q.concepts, full)
 
     turn = gpt.interviewer_turn({
         "candidate_first_name": first_name,
@@ -427,6 +457,24 @@ def _gpt_reply(db: Session, session: InterviewSession, user: User, message: str,
 
     out: List[Dict] = []
     intent, action = turn["intent"], turn["action"]
+
+    # The plan, not the model, decides where the interview goes. Keep Nova's words and the
+    # question order in step, so she never says "let's move on" and then stays, never asks a
+    # question that is not on the list, and never says "that's a wrap" with questions left.
+    if intent != "answer" and MOVE_ON.search(full):
+        intent, action = "skip", "next_question"            # "can we move on to the next one?"
+    elif intent not in ("answer", "skip") and CANT_HEAR.search(full):
+        intent, action = "cant_hear", "stay"                # "hello, can you hear me?"
+    if action == "stay" and intent != "answer" and NEXT_TALK.search(turn["say"]):
+        if intent == "hint":
+            intent, action = "skip", "next_question"        # she explained it and said "let's move on"
+        else:
+            turn["say"] = NEXT_TALK.split(turn["say"])[0].strip(" ,.") + "."
+    if has_next and WRAP_UP.search(turn["say"]):
+        turn["say"] = _strip_questions(WRAP_UP.split(turn["say"])[0]).strip(" ,.") or "Okay."
+        if not turn["say"].endswith((".", "!")):
+            turn["say"] += "."
+
     _say(session, out, "You", message, "answer")
     scores = None
 
@@ -459,7 +507,13 @@ def _gpt_reply(db: Session, session: InterviewSession, user: User, message: str,
             _verify_result(db, session, q, verify, answer, skipped=False)
             action = "next_question"
         else:
-            scores = evaluator.evaluate(q, answer)
+            judged = None
+            if judge is not None:
+                try:
+                    judged = judge.result(timeout=gpt.JUDGE_TIMEOUT_S)
+                except Exception as err:  # the local check still scores the answer
+                    log.info("Concept judge unavailable: %s", err)
+            scores = evaluator.evaluate(q, answer, judged)
             _save(db, session, q, full, is_followup=in_followup, scores=scores)
             if action == "stay":
                 action = "follow_up" if followups_left else "next_question"
@@ -488,7 +542,23 @@ def _gpt_reply(db: Session, session: InterviewSession, user: User, message: str,
 
     if action == "stay":
         kind = "repeat" if intent in ("repeat", "cant_hear") else "hint" if intent == "hint" else "reply" if intent in ("clarify", "question") else "ack"
-        _say(session, out, "AI", turn["say"], kind)
+        prompt = _current_prompt(session, q)
+        if kind == "repeat":
+            # Always the real question, word for word: never one the model makes up
+            if re.search(r"can you hear me|are you there|^\W*hello", full, re.I):
+                opener = "Yes, I can hear you."
+            elif intent == "cant_hear":
+                opener = "Sorry about that."
+            else:
+                opener = "Sure."
+            line = f"{opener} Here it is again. {prompt}"
+        else:
+            # A hint or a reply may explain, but the only question Nova asks is the current one
+            said = _strip_questions(turn["say"])
+            line = f"{said} So, {prompt[0].lower()}{prompt[1:]}" if said else prompt
+            if kind == "ack" and said:
+                line = said
+        _say(session, out, "AI", line, kind)
         db.commit()
         mode = "followup" if in_followup else "answering"
         return {"messages": out, "state": _state(session, questions, mode, _current_prompt(session, q)), "evaluation": scores}

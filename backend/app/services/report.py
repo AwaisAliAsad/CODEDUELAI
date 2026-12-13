@@ -55,25 +55,33 @@ def _feedback(session: InterviewSession, rows: List[Dict], criteria: List[Dict],
     covered = Counter(c for r in rows for c in r["covered_concepts"])
     missing = Counter(c for r in rows for c in r["missing_concepts"])
 
-    improvements = []
-    for concept, _ in missing.most_common(3):
+    improvements, tips_seen = [], set()
+    for concept, _ in missing.most_common(5):
         hits = rag.retrieve(concept, session.topic, "note", concepts=[concept], k=1)
-        if hits:
+        if hits and hits[0]["text"] not in tips_seen:  # two concepts can share one note: show it once
+            tips_seen.add(hits[0]["text"])
             improvements.append({"concept": concept, "tip": hits[0]["text"]})
+        if len(improvements) == 3:
+            break
 
     behaviour = [c for c in criteria if c["group"] == "behaviour"]
     weakest = min(behaviour, key=lambda c: c["score"])
     behaviour_tip = (
-        "Your camera was not detected, so behaviour could not be scored. Keep the camera on next time, it is half the score."
+        "Your camera was not detected, so behaviour could not be scored. Keep the camera on next time, it counts towards your score."
         if not camera_ok
         else f"{weakest['label']}: {weakest['descriptor']}"
     )
 
     answered = sum(1 for r in rows if r["answered"])
-    strengths = [c for c, _ in covered.most_common(4)]
+    # A strength is a concept covered in an answer that was actually good, not any word that matched
+    strong_rows = [r for r in rows if r["answered"] and r["concept"] >= 60 and r["accuracy"] >= 55]
+    strong = Counter(c for r in strong_rows for c in r["covered_concepts"])
+    strengths = [c for c, _ in strong.most_common(4)]
+    touched = [c for c, _ in covered.most_common(3) if c not in strengths]
     summary = (
         f"You answered {answered} of {len(rows)} {session.topic} questions at {session.difficulty.lower()} level. "
         + (f"You explained {', '.join(strengths[:3])} well. " if strengths else "")
+        + (f"You touched on {', '.join(touched)}, but the answers need more depth. " if touched and not strengths else "")
         + (f"Focus next on {', '.join(i['concept'] for i in improvements[:2])}." if improvements else "Keep practising to stay consistent.")
     )
     return {"summary": summary, "strengths": strengths, "improvements": improvements, "behaviour_tip": behaviour_tip}
